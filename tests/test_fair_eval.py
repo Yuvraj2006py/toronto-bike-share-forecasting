@@ -18,11 +18,13 @@ from src.fair_eval import (
     per_station_mae,
     per_station_mase,
     persistence_predict,
+    pooled_mase,
     shared_scoring_mask,
     station_how_4w_predict,
     weekly_naive_predict,
 )
-from src.modeling import TARGET
+from src.modeling import PRED_FLOOR, TARGET, regression_metrics
+from src.phase4_fair_backtest import fold_has_aug_tuning_bias, split_fold
 
 
 def _hourly_station(
@@ -162,10 +164,17 @@ def test_volume_tiers_use_train_totals_only():
 def test_aggregate_mase_by_tier():
     mase = pd.Series({1: 0.5, 2: 1.0, 3: 1.5, 4: np.nan})
     tiers = pd.Series({1: "quiet", 2: "mid", 3: "busy", 4: "quiet"})
-    table = aggregate_mase_by_tier(mase, tiers)
+    y = np.array([1.0, 1.0, 1.0])
+    model = np.array([0.5, 0.5, 0.5])  # abs err sum = 1.5
+    baseline = np.array([0.0, 0.0, 0.0])  # abs err sum = 3.0
+    stations = np.array([1, 2, 3])
+    table = aggregate_mase_by_tier(
+        mase, tiers, y=y, model_pred=model, baseline_pred=baseline, station_ids=stations
+    )
     all_row = table.loc[table["volume_tier"] == "all"].iloc[0]
     assert all_row["n_stations"] == 3
     assert all_row["mase_mean"] == pytest.approx(1.0)
+    assert all_row["mase_pooled"] == pytest.approx(0.5)
 
 
 def test_per_station_mae_matches_manual():
@@ -175,3 +184,49 @@ def test_per_station_mae_matches_manual():
     mae = per_station_mae(y, pred, stations)
     assert mae.loc[1] == pytest.approx(0.5)  # (|0-1|+|2-2|)/2
     assert mae.loc[2] == pytest.approx(1.0)  # (|4-2|+|0-0|)/2
+
+
+def test_pooled_mase_is_total_error_ratio():
+    y = np.array([0.0, 2.0, 4.0])
+    model = np.array([1.0, 2.0, 2.0])  # abs err sum = 1+0+2 = 3
+    baseline = np.array([0.0, 0.0, 0.0])  # abs err sum = 0+2+4 = 6
+    assert pooled_mase(y, model, baseline) == pytest.approx(0.5)
+
+
+def test_regression_metrics_uses_shared_pred_floor():
+    y = np.array([0.0, 1.0])
+    pred = np.array([0.0, 0.0])
+    m = regression_metrics(y, pred)
+    assert m["pred_floor"] == PRED_FLOOR
+    assert m["n_pred_at_or_below_floor"] == 2
+    assert m["frac_pred_at_or_below_floor"] == pytest.approx(1.0)
+    assert np.isfinite(m["poisson_deviance"])
+
+
+def test_split_fold_keeps_ranges_and_no_test_rows_in_train():
+    hours = pd.date_range("2024-03-01", "2024-06-15", freq="h")
+    df = pd.DataFrame(
+        {
+            "start_station_id": np.repeat([1, 2], len(hours)),
+            "hour_ts": np.tile(hours, 2),
+            TARGET: np.arange(len(hours) * 2),
+        }
+    )
+    train, test = split_fold(df, pd.Timestamp("2024-05-01"), pd.Timestamp("2024-06-01"))
+    assert train["hour_ts"].max() < pd.Timestamp("2024-05-01")
+    assert test["hour_ts"].min() >= pd.Timestamp("2024-05-01")
+    assert test["hour_ts"].max() < pd.Timestamp("2024-06-01")
+    overlap = train.merge(
+        test[["start_station_id", "hour_ts"]],
+        on=["start_station_id", "hour_ts"],
+        how="inner",
+    )
+    assert overlap.empty
+    with pytest.raises(ValueError, match="empty fold"):
+        split_fold(df, pd.Timestamp("2025-01-01"), pd.Timestamp("2025-02-01"))
+
+
+def test_aug_tuning_bias_flags():
+    assert fold_has_aug_tuning_bias("may")
+    assert fold_has_aug_tuning_bias("aug")
+    assert not fold_has_aug_tuning_bias("sep")

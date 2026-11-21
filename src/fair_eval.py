@@ -11,7 +11,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.modeling import GBM_FEATURES, TARGET, hour_of_week, regression_metrics
+from src.modeling import (
+    GBM_FEATURES,
+    PRED_FLOOR,
+    TARGET,
+    hour_of_week,
+    regression_metrics,
+)
 
 # Same hour-of-week, one / two / three / four weeks earlier (hourly spine).
 WEEK_LAGS_HOURS = (168, 336, 504, 672)
@@ -187,12 +193,52 @@ def assign_volume_tiers(
     return tier
 
 
+def pooled_mase(
+    y: np.ndarray,
+    model_pred: np.ndarray,
+    baseline_pred: np.ndarray,
+    eps: float = MASE_BASELINE_EPS,
+) -> float:
+    """Volume-weighted MASE: total |err_model| / total |err_baseline| on the same rows."""
+    y = np.asarray(y, dtype="float64")
+    num = float(np.abs(y - np.asarray(model_pred, dtype="float64")).sum())
+    den = float(np.abs(y - np.asarray(baseline_pred, dtype="float64")).sum())
+    if den <= eps:
+        return float("nan")
+    return num / den
+
+
 def aggregate_mase_by_tier(
     station_mase: pd.Series,
     tiers: pd.Series,
+    *,
+    y: np.ndarray | None = None,
+    model_pred: np.ndarray | None = None,
+    baseline_pred: np.ndarray | None = None,
+    station_ids: np.ndarray | pd.Series | None = None,
 ) -> pd.DataFrame:
-    """Unweighted mean of finite station MASEs overall and within volume tiers."""
+    """Unweighted station-mean MASE (primary) plus optional pooled MASE (secondary)."""
     frame = pd.DataFrame({"mase": station_mase, "volume_tier": tiers}).dropna(subset=["mase"])
+    pooled_by_tier: dict[str, float] = {}
+    if y is not None and model_pred is not None and baseline_pred is not None and station_ids is not None:
+        detail = pd.DataFrame(
+            {
+                "start_station_id": np.asarray(station_ids),
+                "y": np.asarray(y, dtype="float64"),
+                "model_pred": np.asarray(model_pred, dtype="float64"),
+                "baseline_pred": np.asarray(baseline_pred, dtype="float64"),
+            }
+        )
+        detail = detail.join(tiers.rename("volume_tier"), on="start_station_id")
+        pooled_by_tier["all"] = pooled_mase(detail["y"], detail["model_pred"], detail["baseline_pred"])
+        for label in VOLUME_TIER_LABELS:
+            part = detail.loc[detail["volume_tier"] == label]
+            pooled_by_tier[label] = (
+                pooled_mase(part["y"], part["model_pred"], part["baseline_pred"])
+                if len(part)
+                else float("nan")
+            )
+
     rows = []
     overall = frame["mase"]
     rows.append(
@@ -201,6 +247,7 @@ def aggregate_mase_by_tier(
             "n_stations": int(overall.shape[0]),
             "mase_mean": float(overall.mean()) if len(overall) else float("nan"),
             "mase_median": float(overall.median()) if len(overall) else float("nan"),
+            "mase_pooled": pooled_by_tier.get("all", float("nan")),
         }
     )
     for label in VOLUME_TIER_LABELS:
@@ -211,14 +258,16 @@ def aggregate_mase_by_tier(
                 "n_stations": int(part.shape[0]),
                 "mase_mean": float(part.mean()) if len(part) else float("nan"),
                 "mase_median": float(part.median()) if len(part) else float("nan"),
+                "mase_pooled": pooled_by_tier.get(label, float("nan")),
             }
         )
     return pd.DataFrame(rows)
 
 
 def score_predictions(y: np.ndarray, pred: np.ndarray) -> dict[str, float]:
-    """Thin wrapper so fair-eval callers share the same metric dict as Phase 4."""
-    return regression_metrics(y, pred)
+    """Score with the shared PRED_FLOOR for Poisson deviance (MAE uses raw preds)."""
+    metrics = regression_metrics(y, pred, pred_floor=PRED_FLOOR)
+    return metrics
 
 
 def gbm_feature_matrix(df: pd.DataFrame) -> pd.DataFrame:

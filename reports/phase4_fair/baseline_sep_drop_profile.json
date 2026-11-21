@@ -1,0 +1,22 @@
+{
+  "dense_spine": {
+    "n_gaps_ne_1h": 0,
+    "max_gap_hours": 1.0,
+    "conclusion": "dense_zero_filled"
+  },
+  "n_dropped": 5864,
+  "n_kept": 614488,
+  "dropped_new_station_lt_4w_train": 5864,
+  "dropped_established": 0,
+  "frac_dropped_rows_new_station": 1.0,
+  "q33_train_departures": 1499.6666666666665,
+  "frac_dropped_rows_bottom_third_volume": 1.0,
+  "frac_kept_rows_bottom_third_volume": 0.33447032326099124,
+  "median_train_departures_stations_in_dropped": 26.0,
+  "median_train_departures_stations_in_kept": 3252.5,
+  "dropped_frac_night_0_5": 0.251193724420191,
+  "kept_frac_night_0_5": 0.24993978727005248,
+  "dropped_frac_am_peak_7_9": 0.125,
+  "kept_frac_am_peak_7_9": 0.12498047154704404,
+  "interpretation": "NaN lags on a dense spine mean insufficient history (cold-start / young station), not zero demand. Zero demand is stored as departures=0 with non-null lags."
+}

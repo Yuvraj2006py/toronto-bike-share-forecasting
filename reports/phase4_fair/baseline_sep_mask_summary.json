@@ -33,5 +33,7 @@
   "slice": "September holdout (hour_ts >= 2024-09-01)",
   "n_before_mask": 620352,
   "train_end_exclusive": "2024-09-01",
-  "legacy_train_end_for_reference": "2024-08-01"
+  "legacy_train_end_for_reference": "2024-08-01",
+  "pred_floor_for_poisson_deviance": 1e-06,
+  "pred_floor_note": "MAE/RMSE use raw predictions; Poisson deviance clips every method to PRED_FLOOR"
 }

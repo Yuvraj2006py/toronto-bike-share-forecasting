@@ -67,8 +67,11 @@ DAY_AHEAD_FEATURES = [
     "wind_speed_kmh",
 ]
 
-# Poisson deviance is undefined at a prediction of exactly 0
-MIN_PRED = 1e-6
+# Poisson deviance is undefined at pred <= 0. Every model and baseline is
+# floored to this same epsilon before deviance (and only deviance) is computed.
+# MAE / RMSE use the raw predictions. Documented for fair-eval comparisons.
+PRED_FLOOR = 1e-6
+MIN_PRED = PRED_FLOOR  # backwards-compatible alias
 
 
 def load_features() -> pd.DataFrame:
@@ -89,16 +92,26 @@ def assign_split(hour_ts: pd.Series) -> pd.Series:
     return pd.Series(split, index=hour_ts.index)
 
 
-def regression_metrics(y: np.ndarray, pred: np.ndarray) -> dict[str, float]:
+def clip_predictions_for_deviance(pred: np.ndarray, floor: float = PRED_FLOOR) -> np.ndarray:
+    """Apply the shared non-positive floor used for Poisson deviance only."""
+    return np.clip(np.asarray(pred, dtype="float64"), floor, None)
+
+
+def regression_metrics(y: np.ndarray, pred: np.ndarray, *, pred_floor: float = PRED_FLOOR) -> dict[str, float]:
     y = np.asarray(y, dtype="float64")
     pred = np.asarray(pred, dtype="float64")
+    at_floor = pred <= pred_floor
+    pred_dev = clip_predictions_for_deviance(pred, floor=pred_floor)
     return {
         "n": int(len(y)),
         "mae": float(mean_absolute_error(y, pred)),
         "rmse": float(np.sqrt(mean_squared_error(y, pred))),
-        "poisson_deviance": float(mean_poisson_deviance(y, np.clip(pred, MIN_PRED, None))),
+        "poisson_deviance": float(mean_poisson_deviance(y, pred_dev)),
         "mean_y": float(y.mean()),
         "mean_pred": float(pred.mean()),
+        "pred_floor": float(pred_floor),
+        "frac_pred_at_or_below_floor": float(at_floor.mean()) if len(pred) else float("nan"),
+        "n_pred_at_or_below_floor": int(at_floor.sum()),
     }
 
 

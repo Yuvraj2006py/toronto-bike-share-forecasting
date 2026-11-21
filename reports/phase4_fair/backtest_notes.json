@@ -1,0 +1,7 @@
+{
+  "pred_floor_for_poisson_deviance": 1e-06,
+  "gbm_full_trees": 450,
+  "gbm_dayahead_trees": 100,
+  "hyperparameter_bias": "GBM tree counts were chosen from August validation curves. Folds may/jun/jul evaluate earlier months with those later-tuned settings (optimistic bias). Fold aug scores the same month used for tuning (optimistic bias). Fold sep is the clean post-tuning holdout.",
+  "shared_mask": "every model/baseline scored on identical rows per fold"
+}

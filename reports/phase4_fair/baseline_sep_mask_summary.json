@@ -1,0 +1,37 @@
+{
+  "n_input": 620352,
+  "n_kept": 614488,
+  "n_dropped": 5864,
+  "drop_counts": {
+    "missing_lag_1h": 15,
+    "missing_lag_24h": 360,
+    "missing_lag_168h": 2834,
+    "missing_roll_mean_24h": 15,
+    "missing_roll_std_24h": 30,
+    "missing_roll_mean_168h": 15,
+    "missing_roll_std_168h": 30,
+    "missing_station_how_4w": 5864,
+    "missing_temp_c": 0,
+    "missing_precip_mm": 0,
+    "missing_wind_speed_kmh": 0
+  },
+  "required_cols": [
+    "lag_1h",
+    "lag_24h",
+    "lag_168h",
+    "roll_mean_24h",
+    "roll_std_24h",
+    "roll_mean_168h",
+    "roll_std_168h",
+    "station_how_4w",
+    "temp_c",
+    "precip_mm",
+    "wind_speed_kmh"
+  ],
+  "station_how_4w_min_weeks": 2,
+  "note": "drop_counts overlap \u2014 one row can fail multiple checks",
+  "slice": "September holdout (hour_ts >= 2024-09-01)",
+  "n_before_mask": 620352,
+  "train_end_exclusive": "2024-09-01",
+  "legacy_train_end_for_reference": "2024-08-01"
+}

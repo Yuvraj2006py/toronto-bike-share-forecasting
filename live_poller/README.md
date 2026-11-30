@@ -160,3 +160,47 @@ powershell -ExecutionPolicy Bypass -File live_poller\pull_live_data.ps1 -All   #
 ```
 
 It uses the SSH key `~\.ssh\bike_poller` by default (`-Key` to override) and re-downloads the latest local day, since it may be partial.
+
+## Daily pipeline, backups and alerts (production host)
+
+Three systemd units run on the host (files in `systemd/`):
+
+| Unit | When | What |
+|---|---|---|
+| `bike-share-gbfs-poller.service` | always | polls `station_status` every 60 s |
+| `bike-share-gbfs-daily.timer` → `gbfs_poller.daily` | 00:20 UTC (catches up after downtime) | for each completed UTC day: compact → clean → back up → delete minute files |
+| `bike-share-gbfs-heartbeat.timer` → `gbfs_poller.heartbeat` | every 10 min | health checks; uploads a heartbeat only if everything passes |
+
+**Nightly job** (`gbfs_poller.daily`), per completed day:
+
+1. `compact` — merges the day's ~1,440 minute files into `station_status/date=D/compacted.parquet`, verifying row and key counts.
+2. `clean` — writes `clean/station_status/date=D/clean.parquet` and `qa.json`:
+   * one row per `(station_id, poll_minute_utc)` (duplicate polls collapsed), UTC timestamps,
+   * `capacity` from that day's `station_information`, plus `is_operational`, `is_empty`, `is_full`,
+   * quality flags — `flag_negative_counts`, `flag_vehicle_type_mismatch`, `flag_over_capacity`,
+     `flag_unknown_station`, `flag_stale_report` (station silent > 30 min). Rows are flagged, never dropped.
+   * `qa.json`: minutes covered of 1,440, gaps > 5 min, flag counts, empty/full station-minutes, and a
+     status: **GREEN** (≥ 95% coverage, no gap > 30 min), **AMBER** (usable with gaps), **RED** (< 50% coverage
+     or structural errors).
+3. `backup` — uploads raw compacted, clean, QA and `station_information` to Azure Blob
+   (`raw/...`, `clean/...`), verifying size + sha256. Auth is the VM's managed identity (no keys on disk).
+4. Only after verified upload: minute files deleted, `_DONE.json` written. Without backup configured
+   (`GBFS_BLOB_ACCOUNT` unset) steps 1–2 still run and nothing is deleted.
+
+Backfill old days manually with `--date D` (repeatable); manual runs don't change the status the alert watches.
+
+**Heartbeat / alerts.** `gbfs_poller.heartbeat` checks: last poll ≤ 5 min old, ≥ 15% disk free, nightly job
+succeeded within 26 h, latest day's QA not RED. All pass → it writes `heartbeat/latest.json` to Blob.
+Azure alerts (email via action group `bike-poller-alerts`):
+
+* `bike-poller-heartbeat-missing` — no heartbeat in Blob logs for 1 h (covers poller down, nightly job failed,
+  disk full, RED data, VM crash, network loss).
+* `bike-poller-vm-unavailable` — Azure's VM availability metric drops.
+
+Why it failed: `ssh` in and run
+`sudo cat /var/lib/bike-share-gbfs/live/heartbeat_last.json` (the `failing` list names the checks),
+`journalctl -u bike-share-gbfs-poller -n 50`, `journalctl -u bike-share-gbfs-daily -n 100`.
+
+**Storage choice.** Parquet partitioned by day, read with DuckDB/pandas; no database server. The data is
+append-only (~1.55M rows/day, ~55 MB/day raw + clean) and read in bulk, which Parquet handles better and far
+cheaper than a managed Postgres. Blob Storage is the durable copy; the VM disk is a working copy.

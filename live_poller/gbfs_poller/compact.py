@@ -67,32 +67,35 @@ def check_day_completed(day: str, sources: list[Path], now: datetime | None = No
             )
 
 
-def _key_set(table: pa.Table) -> set[tuple]:
-    cols = [table.column(c).to_pylist() for c in KEY_COLS]
-    return set(zip(*cols))
+def _distinct_keys(key_tables: list[pa.Table]) -> int:
+    """Distinct (station_id, poll_ts_utc) count, computed in Arrow (memory-light on small VMs)."""
+    if not key_tables:
+        return 0
+    return pa.concat_tables(key_tables).group_by(list(KEY_COLS)).aggregate([]).num_rows
 
 
 def count_sources(sources: list[Path]) -> tuple[Counts, pa.Schema]:
     """Row count and distinct key count across all source files (read-only)."""
     rows = 0
-    keys: set[tuple] = set()
+    keys: list[pa.Table] = []
     schema: pa.Schema | None = None
     for p in sources:
-        t = pq.ParquetFile(p).read()
+        f = pq.ParquetFile(p)
+        s = f.schema_arrow
         if schema is None:
-            schema = t.schema
-        elif not t.schema.equals(schema, check_metadata=False):
+            schema = s
+        elif not s.equals(schema, check_metadata=False):
             raise CompactionError(f"schema mismatch in {p.name}; refusing to compact")
-        rows += t.num_rows
-        keys |= _key_set(t)
+        rows += f.metadata.num_rows
+        keys.append(f.read(columns=list(KEY_COLS)))
     if schema is None:
         raise CompactionError("no source files found")
-    return Counts(rows, len(keys)), schema
+    return Counts(rows, _distinct_keys(keys)), schema
 
 
 def count_output(path: Path) -> Counts:
-    t = pq.ParquetFile(path).read()
-    return Counts(t.num_rows, len(_key_set(t)))
+    f = pq.ParquetFile(path)
+    return Counts(f.metadata.num_rows, _distinct_keys([f.read(columns=list(KEY_COLS))]))
 
 
 def write_merged(sources: list[Path], schema: pa.Schema, out_path: Path) -> None:

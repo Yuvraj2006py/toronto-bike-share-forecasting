@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the GBFS nightly job at 00:20 UTC (catches up after downtime)
+
+[Timer]
+OnCalendar=*-*-* 00:20:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

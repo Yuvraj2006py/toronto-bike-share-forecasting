@@ -1,0 +1,15 @@
+[Unit]
+Description=Toronto Bike Share GBFS nightly compact + clean + backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=poller
+Group=poller
+WorkingDirectory=/opt/bike-share-gbfs-poller
+EnvironmentFile=-/etc/bike-share-gbfs.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/bike-share-gbfs-poller/.venv/bin/python -m gbfs_poller.daily --data-dir /var/lib/bike-share-gbfs/live
+Nice=10
+MemoryMax=1200M

@@ -38,8 +38,9 @@ Write-Host "Pulling days >= $since from $HostName ..."
 # Select date partitions >= $since on the server and stream them back as one tar.
 # No double quotes inside $cmd: it is passed through cmd.exe (PowerShell 5.1 pipes would corrupt binary output).
 # The data dir is owned by the poller user, so find/tar run under sudo with paths relative to $remote.
-$cmd = "sudo find $remote -mindepth 3 -maxdepth 3 -type d -path '*/live/station_*/date=*' -printf '%P\n' " +
-       "| awk -F= -v s=$since '`$2 >= s' | sudo tar -C $remote -czf - -T - live/poller_state.json"
+# Raw (live/station_*/date=*) and clean (live/clean/station_status/date=*) partitions, plus status files.
+$cmd = "sudo find $remote -mindepth 3 -maxdepth 4 -type d -path '*/date=*' -printf '%P\n' " +
+       "| awk -F= -v s=$since '`$2 >= s' | sudo tar -C $remote -czf - -T - live/poller_state.json live/daily_state.json live/heartbeat_last.json"
 $tmp = Join-Path $env:TEMP "bike_live_pull.tgz"
 cmd /c "ssh -i `"$Key`" -o BatchMode=yes $HostName `"$cmd`" > `"$tmp`""
 if ($LASTEXITCODE -ne 0) { throw "ssh/tar failed (exit $LASTEXITCODE)" }

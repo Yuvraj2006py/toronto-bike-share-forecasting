@@ -1,0 +1,17 @@
+{
+  "winter_mean_outage_frac": 0.21318335102594158,
+  "non_winter_mean_outage_frac": 0.051247284973428335,
+  "winter_over_non_winter_ratio": 4.159895517127921,
+  "q1_quiet_outage_frac": 0.33387395301342104,
+  "q4_busy_outage_frac": 0.01027273661632713,
+  "q1_over_q4_ratio": 32.50097471425223,
+  "looks_like_quiet_open_over_removal": true,
+  "proposed_stricter_hours_if_needed": 336,
+  "dst_check": {
+    "n_dst_false": 1861,
+    "n_dst_false_but_score_ok": 0,
+    "n_dst_false_and_excluded": 1861,
+    "n_score_ok": 19336767
+  },
+  "dst_ok_false_excluded_from_score_ok": true
+}

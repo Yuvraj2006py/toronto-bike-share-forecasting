@@ -1,0 +1,10 @@
+{
+  "weather_duplicate_hour_ts": 0,
+  "weather_min": "2024-01-01 00:00:00",
+  "weather_max": "2026-09-30 23:00:00",
+  "weather_n": 24096,
+  "weather_n_distinct": 24096,
+  "hourly_duplicate_keys": 0,
+  "open_meteo_timezone_requested": "America/Toronto",
+  "hour_ts_storage": "naive TIMESTAMP interpreted as America/Toronto wall clock"
+}

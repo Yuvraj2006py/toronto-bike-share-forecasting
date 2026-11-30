@@ -1,0 +1,6 @@
+{
+  "sample_rows_checked": 184,
+  "roll_mean_24h_mismatches_vs_past_only": 0,
+  "pass": true,
+  "include_current_probe_suspicious_matches": 0
+}

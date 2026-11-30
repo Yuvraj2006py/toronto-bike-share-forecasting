@@ -1,0 +1,4 @@
+split,n_rows,n_score_ok,n_excluded,departures_score_ok,n_stations,n_stations_score_ok
+test,1560508,1520806,39702,2456438,1080,1075
+train,19116962,17255191,1861771,16497665,1102,1091
+val,1541707,1500897,40810,2425636,1066,1059

@@ -1,0 +1,5 @@
+table_name,user_type,n
+trips_clean,Member,15662524
+trips_clean,Casual,5872021
+trips_raw,Member,15705671
+trips_raw,Casual,5890117

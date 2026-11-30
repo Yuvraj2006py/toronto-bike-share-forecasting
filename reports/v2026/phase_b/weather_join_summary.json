@@ -1,0 +1,20 @@
+{
+  "join": {
+    "n_hourly_rows": 22221871,
+    "n_weather_ok": 21907712,
+    "n_weather_excluded": 314159,
+    "departures_in_excluded_hours": 107661,
+    "first_weather_ok_hour": "2024-01-19 07:00:00",
+    "last_weather_excluded_hour": "2024-01-19 06:00:00",
+    "n_excluded_clock_hours": 439,
+    "n_ok_clock_hours": 23657
+  },
+  "weather_table": {
+    "n": 24096,
+    "temp_nulls": 439,
+    "precip_nulls": 439,
+    "wind_nulls": 439,
+    "source": "Open-Meteo Previous Runs *_previous_day1",
+    "no_observed_substitution": true
+  }
+}

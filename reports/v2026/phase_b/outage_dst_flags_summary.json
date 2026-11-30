@@ -1,0 +1,24 @@
+{
+  "outage_min_hours": 336,
+  "outage": {
+    "n_outage_runs": 1635,
+    "n_stations": 485,
+    "n_hours_in_runs": 1372992,
+    "n_flagged_hours": 1372992
+  },
+  "dst": {
+    "spring_phantom_hourly_rows_deleted": 0,
+    "spring_phantom_weather_rows_deleted": 0,
+    "fall_ambiguous_hourly_rows_flagged": 1861,
+    "spring_phantoms": [
+      "2024-03-10 02:00:00",
+      "2025-03-09 02:00:00",
+      "2026-03-08 02:00:00"
+    ],
+    "fall_ambiguous": [
+      "2024-11-03 01:00:00",
+      "2025-11-02 01:00:00"
+    ]
+  },
+  "examples_path": "C:\\Users\\yuvi2\\Downloads\\Toronto Bike Share\\reports\\v2026\\phase_b\\outage_examples.csv"
+}

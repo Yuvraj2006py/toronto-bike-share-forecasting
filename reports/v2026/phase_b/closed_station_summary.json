@@ -1,0 +1,15 @@
+{
+  "global_end": "2026-09-30 23:00:00",
+  "n_stations": 1143,
+  "n_active_extended_to_global_end": 1073,
+  "n_closed_cut_at_last_departure": 70,
+  "active_fraction": 0.9387576552930884,
+  "null_start_station_id_in_trips_clean": 1,
+  "trips_clean_nonnull_start": 21534544,
+  "sum_departures": 21534544,
+  "sum_departures_matches_trips": true,
+  "n_hourly_rows": 22221871,
+  "n_duplicate_keys": 0,
+  "min_hour": "2024-01-01 00:00:00",
+  "max_hour": "2026-09-30 23:00:00"
+}

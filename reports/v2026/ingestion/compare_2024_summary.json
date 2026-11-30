@@ -1,0 +1,21 @@
+{
+  "months_compared": [
+    "2024-01",
+    "2024-02",
+    "2024-03",
+    "2024-04",
+    "2024-05",
+    "2024-06",
+    "2024-07",
+    "2024-08",
+    "2024-09"
+  ],
+  "total_poc": 5342388,
+  "total_zip_jan_sep": 5351478,
+  "total_delta": 9090,
+  "spot_n": 45,
+  "spot_in_zip": 45,
+  "spot_station_match": 45,
+  "spot_duration_match": 45,
+  "zip_distinct_trip_ids_jan_sep": 5351478
+}

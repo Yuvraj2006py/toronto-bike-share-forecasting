@@ -1,0 +1,26 @@
+{
+  "canonical_columns": [
+    "trip_id",
+    "trip_duration_sec",
+    "start_station_id",
+    "start_time",
+    "start_station_name",
+    "end_station_id",
+    "end_time",
+    "end_station_name",
+    "bike_id",
+    "user_type",
+    "bike_model",
+    "source_file",
+    "source_year"
+  ],
+  "span_start": "2024-01-01",
+  "span_end": "2026-09-30",
+  "db_path": "C:\\Users\\yuvi2\\Downloads\\Toronto Bike Share\\data\\processed\\v2026\\bikeshare_v2026.duckdb",
+  "n_staged_files": 14,
+  "start_station_id_integer_dtype_sample": true,
+  "end_station_id_integer_dtype_sample": true,
+  "missing_calendar_months_in_span": [],
+  "near_zero_months_n_raw_lt_1000": [],
+  "cleaning_rules": "Cleaning rules (unchanged from POC unless DQ flags a new systematic issue):\n1. Drop trip_duration_sec < 60\n2. Drop trip_duration_sec > 86400 (24h)\n3. Keep null end_station_id (valid departure)\n4. Keep all user_type values"
+}

@@ -1,0 +1,2 @@
+n_raw,n_clean,n_dropped,min_start_raw,max_start_raw,min_start_clean,max_start_clean,n_start_stations_clean,start_station_nulls_raw,start_time_nulls_raw,end_station_nulls_raw,dropped_under_60s,dropped_over_24h
+21595788,21534545,61243,2024-01-01 00:00:08,2026-09-30 23:59:47,2024-01-01 00:00:08,2026-09-30 23:59:47,1143,7,0,28136,60350,893

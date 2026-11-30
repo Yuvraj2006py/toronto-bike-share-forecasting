@@ -1,0 +1,60 @@
+{
+  "api": "https://previous-runs-api.open-meteo.com/v1/forecast",
+  "location": {
+    "lat": 43.65,
+    "lon": -79.38,
+    "timezone": "America/Toronto"
+  },
+  "requested_span": {
+    "start": "2024-01-01",
+    "end": "2026-09-30"
+  },
+  "requested_variables": [
+    "temperature_2m",
+    "precipitation",
+    "wind_speed_10m",
+    "temperature_2m_previous_day1",
+    "precipitation_previous_day1",
+    "wind_speed_10m_previous_day1"
+  ],
+  "chunk_errors": [],
+  "status": "OK",
+  "n_hours_returned": 24096,
+  "n_hours_expected": 24096,
+  "n_missing_hours": 0,
+  "missing_hour_examples": [],
+  "min_time": "2024-01-01 00:00:00",
+  "max_time": "2026-09-30 23:00:00",
+  "variables": {
+    "temperature_2m": {
+      "present": true,
+      "null_count": 0,
+      "null_rate": 0.0
+    },
+    "precipitation": {
+      "present": true,
+      "null_count": 0,
+      "null_rate": 0.0
+    },
+    "wind_speed_10m": {
+      "present": true,
+      "null_count": 0,
+      "null_rate": 0.0
+    },
+    "temperature_2m_previous_day1": {
+      "present": true,
+      "null_count": 439,
+      "null_rate": 0.018218791500664012
+    },
+    "precipitation_previous_day1": {
+      "present": true,
+      "null_count": 439,
+      "null_rate": 0.018218791500664012
+    },
+    "wind_speed_10m_previous_day1": {
+      "present": true,
+      "null_count": 439,
+      "null_rate": 0.018218791500664012
+    }
+  }
+}

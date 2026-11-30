@@ -36,3 +36,6 @@ Thumbs.db
 
 # Large report artifacts
 reports/**/*.parquet
+
+# Local server address for pull_live_data.ps1
+live_poller/poller_host.txt

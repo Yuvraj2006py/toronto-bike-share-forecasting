@@ -148,3 +148,15 @@ data/live/              # created at runtime (gitignored)
   station_status/date=…/
   station_information/date=…/
 ```
+
+## Pulling data from a remote host
+
+`pull_live_data.ps1` (Windows) copies new date partitions from a systemd host into `data/live/` over SSH:
+
+```powershell
+# one-time: put user@host in live_poller\poller_host.txt (gitignored)
+powershell -ExecutionPolicy Bypass -File live_poller\pull_live_data.ps1        # incremental
+powershell -ExecutionPolicy Bypass -File live_poller\pull_live_data.ps1 -All   # everything
+```
+
+It uses the SSH key `~\.ssh\bike_poller` by default (`-Key` to override) and re-downloads the latest local day, since it may be partial.

@@ -1,0 +1,71 @@
+{
+  "mask": {
+    "n_input": 22219177,
+    "n_score_ok_and_how4w": 20080829,
+    "mask": "score_ok AND station_how_4w IS NOT NULL"
+  },
+  "train": 17076554,
+  "val": 1493206,
+  "test": 1511069,
+  "fit_universe_train_val": 18569760,
+  "baselines": {
+    "weekly_naive": "all test shared-mask rows (no fit)",
+    "station_how_4w": "all test shared-mask rows (no parametric fit)"
+  },
+  "poisson_refit_stop1": {
+    "method": "fit.sample(n=4_000_000, random_state=1)",
+    "fit_rows": 4000000,
+    "universe": 18569760
+  },
+  "gbm": {
+    "gbm_dayahead_poisson": {
+      "tune_train_rows": 3000000,
+      "tune_train_cap": 3000000,
+      "refit_rows": 18569760,
+      "refit_note": "full train+val shared-mask",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31,
+      "trees": 475,
+      "horizon": "1 day",
+      "features": [
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "is_weekend",
+        "is_holiday",
+        "lag_24h",
+        "lag_168h",
+        "temp_c",
+        "precip_mm",
+        "wind_speed_kmh"
+      ]
+    },
+    "gbm_full_poisson": {
+      "tune_train_rows": 3000000,
+      "tune_train_cap": 3000000,
+      "refit_rows": 18569760,
+      "refit_note": "full train+val shared-mask",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "trees": 500,
+      "horizon": "1 hour",
+      "features": [
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "is_weekend",
+        "is_holiday",
+        "lag_1h",
+        "lag_24h",
+        "lag_168h",
+        "roll_mean_24h",
+        "roll_std_24h",
+        "roll_mean_168h",
+        "roll_std_168h",
+        "temp_c",
+        "precip_mm",
+        "wind_speed_kmh"
+      ]
+    }
+  }
+}

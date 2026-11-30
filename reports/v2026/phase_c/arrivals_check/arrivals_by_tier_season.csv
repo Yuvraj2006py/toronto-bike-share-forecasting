@@ -1,0 +1,9 @@
+tier,season,flagged_hours,hours_with_arrival,pct
+Q1,non-winter,355304,890.0,0.25
+Q1,winter,618044,878.0,0.142
+Q2,non-winter,68771,90.0,0.131
+Q2,winter,185596,451.0,0.243
+Q3,non-winter,69517,66.0,0.095
+Q3,winter,20329,53.0,0.261
+Q4,non-winter,39406,13.0,0.033
+Q4,winter,16025,5.0,0.031

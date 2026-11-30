@@ -1,0 +1,35 @@
+{
+  "split": {
+    "train_end": "2026-05-31",
+    "val": "2026-06-01 \u2192 2026-07-31",
+    "test": "2026-08-01 \u2192 2026-09-30"
+  },
+  "mask": {
+    "n_input": 22219177,
+    "n_score_ok": 20276894,
+    "n_score_ok_and_how4w": 20080829,
+    "n_dropped_missing_how4w_among_score_ok": 196065,
+    "mask": "score_ok AND station_how_4w IS NOT NULL",
+    "claim": "VERIFIED"
+  },
+  "best_alpha": {
+    "interact": 1e-05,
+    "station": 1e-05
+  },
+  "test_rows": 1511069,
+  "test_seen_in_train_rows": 1467877,
+  "test_new_after_train_rows": 43192,
+  "unseen_station_handling": {
+    "weekly_naive": "Uses lag_168h only \u2014 works for unseen stations if they have 168h history on the shared mask.",
+    "station_how_4w": "Needs \u22652 of 4 prior same-HOW weeks; no station ID parameters.",
+    "poisson_interact": "No station one-hot; unseen stations use shared calendar/weather/lag coefficients only.",
+    "poisson_station": "OneHotEncoder(handle_unknown='ignore') \u2014 unseen station IDs get zero station dummies."
+  },
+  "outage_threshold_hours": 336,
+  "stop": "baselines + Poisson only; GBM not run",
+  "claims": {
+    "poc_metrics_source": "VERIFIED from reports/phase4/findings.md",
+    "v2026_metrics": "VERIFIED from this run",
+    "how4w_vs_how_mean": "ASSUMED comparable baseline family"
+  }
+}

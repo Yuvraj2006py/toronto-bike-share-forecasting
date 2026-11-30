@@ -1,0 +1,18 @@
+{
+  "total_station_hours": 22219177,
+  "in_service_null_rows": 0,
+  "flagged_hours": 1372992,
+  "departures_in_flagged": 0,
+  "arrivals_in_flagged": 2666,
+  "flagged_hours_with_arrival": 2446,
+  "pct_flagged_hours_with_arrival": 0.1782,
+  "n_runs": 1635,
+  "min_run_len": 336,
+  "runs_with_any_arrival": 1214,
+  "refined_both_zero_flag_hours": 1123338,
+  "refined_runs": 1350,
+  "refined_hours_overlapping_current_flag": 1123338,
+  "refined_hours_not_currently_flagged": 0,
+  "hours_reinstated_by_refined_rule": 249654,
+  "hours_reinstated_by_hour_level_unflag": 2446
+}

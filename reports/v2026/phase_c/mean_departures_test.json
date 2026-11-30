@@ -1,0 +1,11 @@
+{
+  "v2026_test_mean_y_shared_mask": 1.6227167654157422,
+  "v2026_test_n_shared_mask": 1511069,
+  "poc_sep2024_mean_y": 1.4546604309510007,
+  "poc_sep2024_n": 617518,
+  "mean_y_ratio_v2026_over_poc": 1.1155295977597142,
+  "claims": {
+    "v2026_mean": "VERIFIED from test_metrics_overall.csv (shared mask)",
+    "poc_mean": "VERIFIED from reports/phase4/test_results.csv / findings.md (1.455)"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "threshold_hours": 336,
+  "n_hours_flagged": 1372992,
+  "n_station_hours": 22219177,
+  "winter_mean_outage_frac": 0.15425349739856486,
+  "non_winter_mean_outage_frac": 0.030274199755316155,
+  "winter_over_non_winter_ratio": 5.095213040981469,
+  "q1_quiet_outage_frac": 0.22584166711331596,
+  "q4_busy_outage_frac": 0.009339632655605785,
+  "q1_over_q4_ratio": 24.181001056584645,
+  "vs_168h": {
+    "ref": {
+      "winter_mean_outage_frac": 0.213,
+      "non_winter_mean_outage_frac": 0.051,
+      "winter_over_non_winter_ratio": 4.16,
+      "q1_quiet_outage_frac": 0.334,
+      "q4_busy_outage_frac": 0.01,
+      "q1_over_q4_ratio": 32.5,
+      "n_hours_flagged": 2050748
+    },
+    "winter_ratio_shrank": false,
+    "q1_q4_ratio_shrank": true,
+    "hours_flagged_vs_168": 0.6695079063834269
+  },
+  "claim": "VERIFIED against current hourly_departures.in_service (336h)"
+}

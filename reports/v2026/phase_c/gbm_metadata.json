@@ -1,0 +1,120 @@
+{
+  "stop": "GBM test results done; rolling-origin backtest NOT run",
+  "split": {
+    "train_end": "2026-05-31",
+    "val": "2026-06-01 \u2192 2026-07-31",
+    "test": "2026-08-01 \u2192 2026-09-30"
+  },
+  "tune_grid": {
+    "learning_rates": [
+      0.05,
+      0.1
+    ],
+    "max_leaf_nodes": [
+      31,
+      63
+    ],
+    "max_trees": 500,
+    "tune_train_cap": 3000000,
+    "early_stopping": false
+  },
+  "best": {
+    "gbm_dayahead_poisson": {
+      "model": "gbm_dayahead_poisson",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31,
+      "best_trees": 475,
+      "tune_train_rows": 3000000,
+      "fit_seconds": 243.74122643470764,
+      "mae": 1.124280905415104,
+      "rmse": 2.3790685615476845,
+      "poisson_deviance": 1.5391759036486683,
+      "mae_over_mean": 0.6930730362427306
+    },
+    "gbm_full_poisson": {
+      "model": "gbm_full_poisson",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "best_trees": 500,
+      "tune_train_rows": 3000000,
+      "fit_seconds": 497.73193883895874,
+      "mae": 0.9599843457940017,
+      "rmse": 2.058297712381161,
+      "poisson_deviance": 1.1564912814664121,
+      "mae_over_mean": 0.5917909501800935
+    }
+  },
+  "row_counts": {
+    "mask": {
+      "n_input": 22219177,
+      "n_score_ok_and_how4w": 20080829,
+      "mask": "score_ok AND station_how_4w IS NOT NULL"
+    },
+    "train": 17076554,
+    "val": 1493206,
+    "test": 1511069,
+    "fit_universe_train_val": 18569760,
+    "baselines": {
+      "weekly_naive": "all test shared-mask rows (no fit)",
+      "station_how_4w": "all test shared-mask rows (no parametric fit)"
+    },
+    "poisson_refit_stop1": {
+      "method": "fit.sample(n=4_000_000, random_state=1)",
+      "fit_rows": 4000000,
+      "universe": 18569760
+    },
+    "gbm": {
+      "gbm_dayahead_poisson": {
+        "tune_train_rows": 3000000,
+        "tune_train_cap": 3000000,
+        "refit_rows": 18569760,
+        "refit_note": "full train+val shared-mask",
+        "learning_rate": 0.05,
+        "max_leaf_nodes": 31,
+        "trees": 475,
+        "horizon": "1 day",
+        "features": [
+          "hour_of_day",
+          "day_of_week",
+          "month",
+          "is_weekend",
+          "is_holiday",
+          "lag_24h",
+          "lag_168h",
+          "temp_c",
+          "precip_mm",
+          "wind_speed_kmh"
+        ]
+      },
+      "gbm_full_poisson": {
+        "tune_train_rows": 3000000,
+        "tune_train_cap": 3000000,
+        "refit_rows": 18569760,
+        "refit_note": "full train+val shared-mask",
+        "learning_rate": 0.05,
+        "max_leaf_nodes": 63,
+        "trees": 500,
+        "horizon": "1 hour",
+        "features": [
+          "hour_of_day",
+          "day_of_week",
+          "month",
+          "is_weekend",
+          "is_holiday",
+          "lag_1h",
+          "lag_24h",
+          "lag_168h",
+          "roll_mean_24h",
+          "roll_std_24h",
+          "roll_mean_168h",
+          "roll_std_168h",
+          "temp_c",
+          "precip_mm",
+          "wind_speed_kmh"
+        ]
+      }
+    }
+  },
+  "test_mean_y": 1.6227167654157422,
+  "poc_sep2024_mean_y": 1.4546604309510007
+}

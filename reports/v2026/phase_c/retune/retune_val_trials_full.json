@@ -1,0 +1,46 @@
+[
+  {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 63,
+    "best_trees_mae": 1300,
+    "mae": 0.957400156359066,
+    "rmse_at_best": 2.056858861050493,
+    "dev_at_best": 1.1535028417843984,
+    "best_trees_dev": 1300,
+    "dev_min": 1.1535028417843984,
+    "fit_seconds": 1796.032363653183
+  },
+  {
+    "learning_rate": 0.1,
+    "max_leaf_nodes": 63,
+    "best_trees_mae": 1400,
+    "mae": 0.9612528953846317,
+    "rmse_at_best": 2.130616019184593,
+    "dev_at_best": 1.164665135894126,
+    "best_trees_dev": 600,
+    "dev_min": 1.16255658875618,
+    "fit_seconds": 7783.4976851940155
+  },
+  {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 127,
+    "best_trees_mae": 1375,
+    "mae": 0.9570918874529561,
+    "rmse_at_best": 2.0541784592948065,
+    "dev_at_best": 1.1550041260083757,
+    "best_trees_dev": 800,
+    "dev_min": 1.1537745117625857,
+    "fit_seconds": 872.2471826076508
+  },
+  {
+    "learning_rate": 0.1,
+    "max_leaf_nodes": 127,
+    "best_trees_mae": 850,
+    "mae": 0.9625546936460506,
+    "rmse_at_best": 2.110683361912503,
+    "dev_at_best": 1.1660969067478473,
+    "best_trees_dev": 350,
+    "dev_min": 1.1637430462576905,
+    "fit_seconds": 583.1097741127014
+  }
+]

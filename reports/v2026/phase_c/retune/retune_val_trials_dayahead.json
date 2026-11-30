@@ -1,0 +1,46 @@
+[
+  {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 31,
+    "best_trees_mae": 675,
+    "mae": 1.123234542640758,
+    "rmse_at_best": 2.3534190303656097,
+    "dev_at_best": 1.5363165171422304,
+    "best_trees_dev": 675,
+    "dev_min": 1.5363165171422304,
+    "fit_seconds": 540.7309443950653
+  },
+  {
+    "learning_rate": 0.03,
+    "max_leaf_nodes": 31,
+    "best_trees_mae": 950,
+    "mae": 1.1232401803846945,
+    "rmse_at_best": 2.354697115569264,
+    "dev_at_best": 1.5356156491544615,
+    "best_trees_dev": 950,
+    "dev_min": 1.5356156491544615,
+    "fit_seconds": 2089.291260957718
+  },
+  {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 15,
+    "best_trees_mae": 975,
+    "mae": 1.1233879100276152,
+    "rmse_at_best": 2.3595944416141994,
+    "dev_at_best": 1.5362301827494647,
+    "best_trees_dev": 975,
+    "dev_min": 1.5362301827494647,
+    "fit_seconds": 7024.43693447113
+  },
+  {
+    "learning_rate": 0.03,
+    "max_leaf_nodes": 15,
+    "best_trees_mae": 1500,
+    "mae": 1.123644948012075,
+    "rmse_at_best": 2.358989299511625,
+    "dev_at_best": 1.536627882124519,
+    "best_trees_dev": 1500,
+    "dev_min": 1.536627882124519,
+    "fit_seconds": 453.25717329978943
+  }
+]

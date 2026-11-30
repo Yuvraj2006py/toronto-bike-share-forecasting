@@ -1,0 +1,9 @@
+{
+  "n": 1511069,
+  "mae_gbm": 0.9468055948380616,
+  "mae_base": 1.0213534259585402,
+  "reported_mae_gbm_full": 0.946806,
+  "reported_mae_station_how_4w": 1.02135,
+  "match_reported_gbm": true,
+  "match_reported_base": true
+}

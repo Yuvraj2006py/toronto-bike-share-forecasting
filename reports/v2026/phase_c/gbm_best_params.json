@@ -1,0 +1,63 @@
+{
+  "gbm_dayahead_poisson": {
+    "horizon": "1 day",
+    "features": [
+      "hour_of_day",
+      "day_of_week",
+      "month",
+      "is_weekend",
+      "is_holiday",
+      "lag_24h",
+      "lag_168h",
+      "temp_c",
+      "precip_mm",
+      "wind_speed_kmh"
+    ],
+    "best": {
+      "model": "gbm_dayahead_poisson",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31,
+      "best_trees": 475,
+      "tune_train_rows": 3000000,
+      "fit_seconds": 243.74122643470764,
+      "mae": 1.124280905415104,
+      "rmse": 2.3790685615476845,
+      "poisson_deviance": 1.5391759036486683,
+      "mae_over_mean": 0.6930730362427306
+    },
+    "n_trials": 4
+  },
+  "gbm_full_poisson": {
+    "horizon": "1 hour",
+    "features": [
+      "hour_of_day",
+      "day_of_week",
+      "month",
+      "is_weekend",
+      "is_holiday",
+      "lag_1h",
+      "lag_24h",
+      "lag_168h",
+      "roll_mean_24h",
+      "roll_std_24h",
+      "roll_mean_168h",
+      "roll_std_168h",
+      "temp_c",
+      "precip_mm",
+      "wind_speed_kmh"
+    ],
+    "best": {
+      "model": "gbm_full_poisson",
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "best_trees": 500,
+      "tune_train_rows": 3000000,
+      "fit_seconds": 497.73193883895874,
+      "mae": 0.9599843457940017,
+      "rmse": 2.058297712381161,
+      "poisson_deviance": 1.1564912814664121,
+      "mae_over_mean": 0.5917909501800935
+    },
+    "n_trials": 4
+  }
+}

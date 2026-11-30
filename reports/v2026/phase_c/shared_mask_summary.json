@@ -1,0 +1,8 @@
+{
+  "n_input": 22219177,
+  "n_score_ok": 20276894,
+  "n_score_ok_and_how4w": 20080829,
+  "n_dropped_missing_how4w_among_score_ok": 196065,
+  "mask": "score_ok AND station_how_4w IS NOT NULL",
+  "claim": "VERIFIED"
+}

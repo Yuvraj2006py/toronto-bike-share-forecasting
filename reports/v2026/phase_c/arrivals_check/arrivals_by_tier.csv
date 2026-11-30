@@ -1,0 +1,5 @@
+tier,flagged_hours,hours_with_arrival,pct_hours_with_arrival,total_arrivals,n_stations
+Q1,973348,1768.0,0.182,1903.0,254
+Q2,254367,541.0,0.213,559.0,170
+Q3,89846,119.0,0.132,166.0,44
+Q4,55431,18.0,0.032,38.0,17

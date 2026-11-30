@@ -1,0 +1,33 @@
+{
+  "how_4m_drawn": {
+    "method": "pandas.DataFrame.sample(n=4_000_000, random_state=1)",
+    "universe": "shared-mask train+val rows (score_ok \u2227 station_how_4w)",
+    "stratified": false,
+    "notes": "Uniform random across all fit rows \u2014 mixes times/stations/volumes in proportion to row counts. Not blocked by month or station."
+  },
+  "tuning_subsample": {
+    "method": "train.sample(n=2_000_000, random_state=0)",
+    "universe": "shared-mask train only",
+    "stratified": false
+  },
+  "mask_summary": {
+    "n_input": 22219177,
+    "n_score_ok": 20276894,
+    "n_score_ok_and_how4w": 20080829,
+    "n_dropped_missing_how4w_among_score_ok": 196065,
+    "mask": "score_ok AND station_how_4w IS NOT NULL",
+    "claim": "VERIFIED"
+  },
+  "fit_universe_rows": 18569760,
+  "train_rows": 17076554,
+  "val_rows": 1493206,
+  "best_alpha_station": 1e-05,
+  "full_fit": {
+    "attempted": true,
+    "succeeded": false,
+    "error": "MemoryError: Unable to allocate 496. MiB for an array with shape (129988320,) and data type int32",
+    "fit_rows": 18569760,
+    "traceback": "i2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\pipeline.py\", line 547, in _fit\n    X, fitted_transformer = fit_transform_one_cached(\n                            ~~~~~~~~~~~~~~~~~~~~~~~~^\n        cloned_transformer,\n        ^^^^^^^^^^^^^^^^^^^\n    ...<5 lines>...\n        params=step_params,\n        ^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\joblib\\memory.py\", line 326, in __call__\n    return self.func(*args, **kwargs)\n           ~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\pipeline.py\", line 1484, in _fit_transform_one\n    res = transformer.fit_transform(X, y, **params.get(\"fit_transform\", {}))\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\utils\\_set_output.py\", line 316, in wrapped\n    data_to_wrap = f(self, X, *args, **kwargs)\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\base.py\", line 1336, in wrapper\n    return fit_method(estimator, *args, **kwargs)\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\compose\\_column_transformer.py\", line 1029, in fit_transform\n    return self._hstack(list(Xs), n_samples=n_samples)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\sklearn\\compose\\_column_transformer.py\", line 1143, in _hstack\n    return sparse.hstack(converted_Xs).tocsr()\n           ~~~~~~~~~~~~~^^^^^^^^^^^^^^\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\scipy\\sparse\\_construct.py\", line 756, in hstack\n    return _block([blocks], format, dtype, return_spmatrix=True)\n  File \"C:\\Users\\yuvi2\\AppData\\Roaming\\Python\\Python313\\site-packages\\scipy\\sparse\\_construct.py\", line 995, in _block\n    row = np.empty(nnz, dtype=idx_dtype)\nnumpy._core._exceptions._ArrayMemoryError: Unable to allocate 496. MiB for an array with shape (129988320,) and data type int32\n"
+  },
+  "claim": "VERIFIED from this run + phase_c_baselines_poisson.py source"
+}

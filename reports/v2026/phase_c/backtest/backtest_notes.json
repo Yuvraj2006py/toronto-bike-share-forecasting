@@ -1,0 +1,87 @@
+{
+  "locked_params": {
+    "gbm_full_poisson": {
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "trees": 500
+    },
+    "gbm_dayahead_poisson": {
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31,
+      "trees": 475
+    },
+    "poisson_station": {
+      "alpha": 1e-05,
+      "fit_cap": 4000000,
+      "random_state": 1
+    }
+  },
+  "tuning_window": [
+    "2026-06-01",
+    "2026-08-01"
+  ],
+  "folds": [
+    {
+      "fold": "2025_janfeb",
+      "season": "winter",
+      "test_start": "2025-01-01",
+      "test_end": "2025-03-01"
+    },
+    {
+      "fold": "2025_aprmay",
+      "season": "spring",
+      "test_start": "2025-04-01",
+      "test_end": "2025-06-01"
+    },
+    {
+      "fold": "2025_augsep",
+      "season": "summer",
+      "test_start": "2025-08-01",
+      "test_end": "2025-10-01"
+    },
+    {
+      "fold": "2025_novdec",
+      "season": "autumn",
+      "test_start": "2025-11-01",
+      "test_end": "2026-01-01"
+    },
+    {
+      "fold": "2026_janfeb",
+      "season": "winter",
+      "test_start": "2026-01-01",
+      "test_end": "2026-03-01"
+    },
+    {
+      "fold": "2026_marapr",
+      "season": "spring",
+      "test_start": "2026-03-01",
+      "test_end": "2026-05-01"
+    },
+    {
+      "fold": "2026_junjul",
+      "season": "summer",
+      "test_start": "2026-06-01",
+      "test_end": "2026-08-01"
+    },
+    {
+      "fold": "2026_augsep",
+      "season": "summer",
+      "test_start": "2026-08-01",
+      "test_end": "2026-10-01"
+    }
+  ],
+  "mask": "score_ok AND station_how_4w IS NOT NULL (fit and test)",
+  "pred_floor_for_poisson_deviance": 1e-06,
+  "persistence": "lag_1h, lag_168h fallback where lag_1h NULL",
+  "bootstrap": "2000 draws, resample calendar days, seed 0",
+  "folds_finished": [
+    "2025_aprmay",
+    "2025_augsep",
+    "2025_janfeb",
+    "2025_novdec",
+    "2026_augsep",
+    "2026_janfeb",
+    "2026_junjul",
+    "2026_marapr"
+  ]
+}

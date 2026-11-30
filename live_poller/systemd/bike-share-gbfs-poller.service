@@ -1,0 +1,25 @@
+[Unit]
+Description=Toronto Bike Share GBFS v3 inventory poller
+Documentation=file:///opt/bike-share-gbfs-poller/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=poller
+Group=poller
+WorkingDirectory=/opt/bike-share-gbfs-poller
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/bike-share-gbfs-poller/.venv/bin/python -m gbfs_poller.poller \
+  --data-dir /var/lib/bike-share-gbfs/live \
+  --interval-sec 60 \
+  --save-info-now \
+  --info-every-hours 24
+Restart=always
+RestartSec=10
+
+# Soft resource caps suitable for a small VPS / Raspberry Pi
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

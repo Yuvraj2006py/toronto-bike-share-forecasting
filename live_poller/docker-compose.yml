@@ -1,0 +1,13 @@
+services:
+  gbfs-poller:
+    build: .
+    container_name: bike-share-gbfs-poller
+    restart: unless-stopped
+    volumes:
+      # Persist inventory history on the host (do not lose weeks of polls)
+      - ../data/live:/data/live
+    command:
+      - --data-dir=/data/live
+      - --interval-sec=60
+      - --save-info-now
+      - --info-every-hours=24

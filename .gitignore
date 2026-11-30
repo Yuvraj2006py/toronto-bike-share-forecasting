@@ -1,6 +1,7 @@
 # Data (large / local only)
 data/raw/
 data/processed/
+data/live/
 models/
 
 # Python
@@ -32,3 +33,6 @@ Thumbs.db
 
 # Docker / local
 *.log
+
+# Large report artifacts
+reports/**/*.parquet

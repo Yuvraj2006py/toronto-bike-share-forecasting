@@ -1,5 +1,10 @@
 # Phase 3 feature safety notes
 
+> **2024 POC only.** The weather rows below flag observed weather as unsafe for production. The v2026
+> pipeline fixes this by using Open-Meteo day-before forecasts (`sql/v2026/03_feature_safety_notes.md`);
+> measured on v2026, the observed-weather leak was worth ≤ 0.4% MAE
+> (`reports/v2026/phase_c/weather_source/FINDINGS.md`).
+
 Each feature: one-line **safe at predict time?** answer.
 
 | Feature | Safe at predict time? |

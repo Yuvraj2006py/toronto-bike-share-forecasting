@@ -1,98 +1,180 @@
 # Toronto Bike Share — Hourly Station Demand Forecasting
 
-**GBM beats the weekly naive baseline by ~19% MAE** on the September 2024 holdout (1-hour-ahead MAE **0.874** vs **1.080**).
+**Next-hour departures for every Bike Share Toronto station.** A gradient-boosted model (GBM) beats the
+best simple baseline in **7 of 8 two-month test windows across every season of 2025–2026** (the 8th is a
+tie), is never significantly worse, and is **8% more accurate on average** (MAE 0.632 vs 0.688) and
+**2.4× better on Poisson deviance** (0.875 vs 2.065).
 
-Predict next-hour bike *departures* for every Bike Share Toronto station from open ridership data, weather, and calendar features — then explore the city on a map or dig into the metrics in a Streamlit lab.
+Two pipelines feed it:
 
 ```text
-raw trips → DuckDB clean → hourly station departures → features + weather
-        → time-split models vs weekly naive → map app + analytical lab
+TRIPS (batch, City of Toronto Open Data, weeks behind)
+  trip ZIPs 2024–2026 → DuckDB clean → hourly departures per station → outage/DST/weather flags
+  → lags + rolling + calendar + day-before weather forecast → models → rolling-origin backtest
+
+LIVE (24/7 on an Azure VM)
+  GBFS v3 station_status every 60 s → nightly compact + clean + QA → Azure Blob backup
+  → heartbeat + email alerts
 ```
 
-## Demo (Docker)
+## Results (v2026)
 
-You need Phase 6 prep artifacts under `data/processed/` first (see pipeline below), then:
+Rolling-origin backtest: expanding training window from Jan 2024, eight two-month test windows, identical
+scoring rows for every model. The baseline is `station_how_4w` — the average of the same station, weekday
+and hour over the previous four weeks.
 
-```bash
-docker compose up --build
-```
+| test window | season | GBM MAE | 4-week mean MAE | GBM vs baseline |
+|---|---|---:|---:|---:|
+| 2025 Jan–Feb | winter | 0.316 | 0.352 | −10.3% |
+| 2025 Apr–May | spring | 0.661 | 0.692 | −4.4% |
+| 2025 Aug–Sep | summer | 0.938 | 0.994 | −5.7% |
+| 2025 Nov–Dec | autumn | 0.455 | 0.613 | −25.7% |
+| 2026 Jan–Feb | winter | 0.276 | 0.320 | −13.8% |
+| 2026 Mar–Apr | spring | 0.509 | 0.507 | +0.3% (tie) |
+| 2026 Jun–Jul | summer† | 0.957 | 1.004 | −4.7% |
+| 2026 Aug–Sep | summer, **clean** | **0.947** | 1.021 | −7.3% |
 
-| Service | URL |
+All differences except Mar–Apr 2026 have 95% confidence intervals (daily-block bootstrap) entirely below
+zero. † Hyperparameters were tuned on Jun–Jul 2026, so only Aug–Sep 2026 is fully clean; earlier windows
+use settings chosen with later data (mild optimistic bias).
+
+Mean across the 8 windows:
+
+| model | horizon | MAE | RMSE | Poisson deviance |
+|---|---|---:|---:|---:|
+| **`gbm_full_poisson`** | 1 hour | **0.632** | **1.291** | **0.875** |
+| `station_how_4w` (baseline) | ~4 weeks | 0.688 | 1.483 | 2.065 |
+| `poisson_station` (GLM) | 1 week | 0.730 | 1.509 | 1.082 |
+| `gbm_dayahead_poisson` | 1 day | 0.739 | 1.468 | 1.138 |
+| `weekly_naive` (same hour last week) | 1 week | 0.789 | 1.815 | 5.729 |
+| `persistence` (last hour) | 1 hour | 0.797 | 1.782 | 5.467 |
+
+Details: [`reports/v2026/phase_c/backtest/REVIEW_backtest.md`](reports/v2026/phase_c/backtest/REVIEW_backtest.md).
+
+### Reading the metrics (why more than MAE)
+
+At quiet stations ~91% of hours have zero departures. MAE rewards the *median*, which there is 0; the GBM
+predicts the *mean* (e.g. 0.15). So on MAE alone the 4-week baseline — which often outputs exactly 0 —
+looks better at quiet stations and in spring, even though the GBM is better calibrated and 3.3× better on
+Poisson deviance there. In Jan–Feb 2026 a forecast of "0 everywhere" beats both models on MAE.
+
+The GBM therefore has two outputs for two questions:
+
+| question | output | why |
+|---|---|---|
+| expected demand — totals, planning, rebalancing | **mean** (default) | totals within ~1% of actual |
+| single "most likely" count for one station-hour, or MAE-scored | **Poisson median** | −10% MAE in 8/8 windows, but undercounts total rides by ~15% |
+
+Never sum medians. Details: [`reports/v2026/phase_c/hybrid/FINDINGS.md`](reports/v2026/phase_c/hybrid/FINDINGS.md).
+
+### Weather
+
+Weather features come from Open-Meteo **day-before forecasts** (`_previous_day1`), so there is no
+observed-weather leak. For the 1-hour model, swapping in observed weather or removing weather entirely
+changes MAE by ≤ 0.4% (not significant): recent departures already reflect current conditions.
+Details: [`reports/v2026/phase_c/weather_source/FINDINGS.md`](reports/v2026/phase_c/weather_source/FINDINGS.md).
+
+## Model card (v2026)
+
+| item | choice |
 |---|---|
-| Map app | http://localhost:8080 |
-| API | http://localhost:8000/api/health |
-| Streamlit lab | http://localhost:8501 |
+| target | hourly departures per station |
+| data | Jan 2024 – Sep 2026 trips; ~22M station-hours, ~1,000+ stations |
+| main model | `gbm_full_poisson` — scikit-learn HistGradientBoosting, Poisson loss, lr 0.05, 63 leaves, 500 trees |
+| features | hour, weekday, month, weekend, Ontario holiday, lags 1h/24h/168h, rolling mean/std 24h and 168h, day-before temperature / precipitation / wind forecast |
+| split | train ≤ May 2026 · tune Jun–Jul 2026 · test Aug–Sep 2026 (scored once); 8-window backtest on top |
+| scoring rows | `score_ok` (station in service, no DST glitch, weather forecast present, `lag_168h` present) ∧ 4-week baseline defined |
+| leakage rules | time-only splits; lags/rolling use past hours only; outage zeros excluded from history; no sklearn early stopping (random holdout would mix future hours) |
+| known limits | city-level weather (one Toronto point); trip files lag live operations by weeks; empty-station hours still count as zero demand (live inventory data will fix this) |
 
-The map uses your America/Toronto clock, maps it to the same weekday and hour in **September 2024**, and colours ~814 stations by predicted next-hour departures. Click a station for GBM / weekly naive / Poisson, lags, weather, and a 24h sparkline. The lab shows Phase 4 metrics, Phase 5 SHAP/coefficients, and a station explorer.
+## Live data pipeline
 
-## Local (without Docker)
+A standalone poller ([`live_poller/`](live_poller/)) records every station's bikes and docks each minute
+from the GBFS v3 feed — data the trip files can't provide (empty/full stations, rebalancing, e-bike mix).
+It runs 24/7 on an Azure for Students VM:
+
+- **every 60 s** — snapshot of all ~1,077 stations
+- **nightly** — compact the day, build a clean table (one row per station-minute, capacity, `is_empty`,
+  `is_full`, quality flags) and a QA report (GREEN / AMBER / RED), back up raw + clean to Azure Blob
+  Storage, then delete minute files
+- **every 10 min** — health heartbeat; Azure emails if it stops for an hour or the VM goes down
+
+Pull the data locally with `live_poller\pull_live_data.ps1`. Setup, schema and operations:
+[`live_poller/README.md`](live_poller/README.md).
+
+## Reproduce the v2026 pipeline
+
+Trip ZIPs from the City of Toronto Open Data
+["Bike Share Toronto Ridership Data"](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/)
+package, extracted under `data/raw/2024_full/`, `data/raw/2025/`, `data/raw/2026/`.
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-python -m src.phase6_prep          # once: GBFS geo + September scored parquet
+python -m src.v2026.ingest                    # stage CSVs → DuckDB, schema contract, DQ report
+python -m src.v2026.hourly                    # hourly departures per station
+python -m src.v2026.weather                   # Open-Meteo day-before forecasts
+python -m src.v2026.flags                     # outage (336 h zero-run) + DST flags
+python -m src.v2026.features                  # lags, rolling, calendar, score_ok
+python -m src.v2026.phase_c_baselines_poisson # baselines + Poisson GLMs
+python -m src.v2026.phase_c_gbm               # tune on Jun–Jul, test Aug–Sep 2026
+python -m src.v2026.phase_c_backtest          # 8-window backtest (resumable; ~2.5 h)
+
+python -m pytest tests
+```
+
+Raw data, DuckDB, parquet and model files stay local (`data/`, `models/` are gitignored).
+
+## Demo: map + analytical lab
+
+```bash
+docker compose up --build      # map http://localhost:8080 · API :8000/api/health · lab :8501
+```
+
+> The map and lab still serve the **2024 proof of concept** (September 2024 predictions replayed onto your
+> current weekday and hour). Pointing them at the v2026 model is the next milestone.
+
+Without Docker:
+
+```bash
+python -m src.phase6_prep          # once: GBFS station locations + September scored parquet
 uvicorn src.api:app --port 8000
-
 cd web && npm install && npm run dev   # http://localhost:5173 (proxies /api)
-
 streamlit run app/streamlit_lab.py     # http://localhost:8501
 ```
 
-## Data
+## 2024 proof of concept (v1)
 
-- **Source:** Bike Share Toronto ridership via the [CUDC catalogue](https://data.urbandatacentre.ca/en/catalogue/city-toronto-bike-share-toronto-ridership-data) (2024 POC; 2022–2023 kept for later)
-- **Licence:** [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/)
-- **Weather:** [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api) historical hourly for Toronto (observed values only — the demo does not call live 2026 weather)
-- **Stations:** Bike Share Toronto GBFS `station_information`
-- **Processed grain:** `(station_id, hour_ts) → departures`, then lags / rolling / calendar / weather in `features_2024`
+The first version trained on Jan–Aug 2024 and tested on September 2024: GBM MAE **0.873** vs weekly naive
+1.080. Two caveats: it used **observed** weather (a leak — not available at prediction time; measured on
+v2026 as worth ≤ 0.4% MAE), and it was a single test month. The v2026 backtest above supersedes it.
+Pipeline: `python -m src.phase1_load_explore` … `src.phase6_prep`; findings in
+[`reports/phase4/`](reports/phase4/), [`reports/phase4_fair/`](reports/phase4_fair/) and
+[`reports/phase5/`](reports/phase5/).
 
-Raw CSVs, DuckDB, parquet, and model joblibs stay local (`data/`, `models/` are gitignored).
+## Data and licences
 
-## Model card
-
-| Item | Choice |
-|---|---|
-| Target | Hourly *departures* per station |
-| Split | Train Jan–Jul 2024 · validate Aug · test Sep (scored once); finals refit Jan–Aug |
-| Baseline | Same station, same hour-of-week, 168h earlier |
-| App default | `gbm_full_poisson` (1-hour-ahead HistGradientBoosting) |
-| Interpretable Poisson | `poisson_station` (locked features + station identity) |
-| Leakage rules | Time-only splits; no future rows in lags/rolling; no random shuffle |
-
-September test (MAE; lower is better): weekly naive **1.080** · Poisson station **0.948** · **GBM 0.874**. Details in [`reports/phase4/findings.md`](reports/phase4/findings.md); interpretation in [`reports/phase5/`](reports/phase5/).
-
-## Reproduce the pipeline
-
-```bash
-python -m src.phase1_load_explore
-python -m src.phase1_clean
-python -m src.phase2_hourly
-python -m src.phase3_weather
-python -m src.phase3_features
-python -m src.phase4_experiments baselines   # also: poisson, poisson_station, gbm, gbm_tune
-python -m src.phase4_final
-python -m src.phase5_interpret
-python -m src.phase6_prep
-python -m pytest tests
-cd web && npm test
-```
+- **Trips:** City of Toronto Open Data, Bike Share Toronto Ridership —
+  [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/)
+- **Live inventory and stations:** Bike Share Toronto GBFS v3 (via Mobility Database), CC-BY-4.0
+- **Weather:** [Open-Meteo](https://open-meteo.com/) Previous Runs API (forecasts) and archive (experiment only)
 
 ## Repo layout
 
 ```text
-sql/        versioned aggregation SQL
-src/        pipeline, models, FastAPI
-app/        Streamlit analytical lab
-web/        Vite + React + MapLibre map
-reports/    phase findings, figures, walkthroughs
-tests/      API / data / modeling tests
+src/v2026/    current pipeline: ingest, hourly, flags, weather, features, models, backtest
+src/          2024 POC pipeline, shared modeling + fair-eval helpers, FastAPI
+sql/          versioned DuckDB SQL (sql/v2026/ for the current pipeline)
+live_poller/  GBFS poller, nightly clean/backup, heartbeat, systemd units
+app/          Streamlit analytical lab
+web/          Vite + React + MapLibre map
+reports/      findings per phase (reports/v2026/ is current)
+tests/        pipeline, modeling, API tests
 ```
 
-## Next steps
+## Roadmap
 
-- Multi-year expand (2022–2023 + schema normalization)
-- Weather *forecasts* for an ops-style deploy (POC uses observed history)
-- Public hosting for the map + Streamlit lab (Docker already works locally)
+- Point the map and API at the v2026 model; show mean and median
+- Use live inventory to flag empty-station hours (censored demand) in training
+- Station availability forecasting ("will there be a bike in 30 minutes?") from the live data
+- Public deployment of the map + API

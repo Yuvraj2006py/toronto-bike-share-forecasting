@@ -6,6 +6,11 @@ Toronto publishes a live GBFS station feed and multi-year anonymized trip CSVs t
 
 Research date: **2026-11-22** (America/Toronto). No production pipeline was built; only throwaway probes.
 
+> **Status update (2026-11-30):** this research has since been acted on. The multi-year trip pipeline
+> (2024-01 → 2026-09) lives in `src/v2026/`, and a GBFS v3 `station_status` poller runs 24/7 on Azure with
+> nightly cleaning, Blob backups and email alerts (`live_poller/`). The rest of this document is the
+> original research, unchanged. Current state: [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md).
+
 ---
 
 ## How to read this document

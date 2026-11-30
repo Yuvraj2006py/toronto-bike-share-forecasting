@@ -1,32 +1,42 @@
-# React + TypeScript + Vite
+# Map app (`web/`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Vite + React + TypeScript + MapLibre map of Bike Share Toronto stations, coloured by predicted next-hour
+departures. Click a station for the GBM, weekly-naive and Poisson forecasts, recent lags, weather and a
+24-hour sparkline.
 
-Currently, two official plugins are available:
+> Currently shows the **2024 proof of concept**: September 2024 predictions replayed onto your current
+> America/Toronto weekday and hour. Pointing it at the v2026 model is the next milestone (see the root
+> `README.md` roadmap).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run
 
-## React Compiler
+Needs the API running (`uvicorn src.api:app --port 8000` from the repo root, after
+`python -m src.phase6_prep`).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev        # http://localhost:5173 — proxies /api to http://127.0.0.1:8000
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Point the proxy elsewhere with `VITE_API_PROXY=http://host:port npm run dev`.
+
+## Scripts
+
+| command | does |
+|---|---|
+| `npm run dev` | dev server with hot reload |
+| `npm run build` | type-check (`tsc -b`) and production build to `dist/` |
+| `npm run preview` | serve the production build |
+| `npm test` | unit tests (Vitest) |
+| `npm run lint` | lint (Oxlint) |
+
+## Layout
+
+```text
+src/api/         API client for /api/health, /api/meta, /api/map, /api/station/{id}
+src/components/  map, time bar, station panel
+src/state/       app state
+src/lib/         helpers
+```
+
+In Docker (`docker compose up` from the repo root) the built app is served at http://localhost:8080.

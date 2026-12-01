@@ -4,6 +4,37 @@ The design system for the Phase 6 map app (`web/`). It covers what the reference
 what the taste-skill dealt, and how both were adapted for a full-screen map tool rather than
 a scrolling marketing page.
 
+> **Current design (2026-11-30, Phase D).** Sections 1–7 below record the first (Phase 6) deal.
+> The map was rebuilt as a 3D city and re-dealt; this box is what ships now.
+>
+> - **Deal** (tasteskill 2.5.1, `start.mjs deal --page software --trade saas`, history kept in
+>   `web/.taste-skill/`): palette **mint-pink-accounts** (`#f8f8f8` ground, `#eeeeee` surface,
+>   `#0a0a0a` ink, `#1f6b3a` forest-green accent), type **Geist + Geist Mono**, radius soft. The
+>   `:root` block sits at the top of `web/src/styles.css` as printed. Why it fits: a daylight model
+>   of the city where only the data carries colour.
+> - **Scene (the tech page's one effect):** a MapLibre 3D city: OpenFreeMap positron retinted to the
+>   ground, extruded buildings, every station a hexagon column whose height (capped square-root
+>   scale, `web/src/lib/columns.ts`) and colour (`web/src/lib/colors.ts`, darker = busier) both show
+>   expected departures, a contact shadow under each column, daylight sky and fog. The camera is
+>   turned −17° to Toronto's street grid. One fly-in on load while the columns rise; heights morph
+>   between hours; 2D/3D switch; hover label; selection in ink.
+> - **Time-lapse (the page's moment):** "Play the day" steps through the shown day every 1.7 s
+>   (looping at midnight, prefetching the next two hours), columns morph for 70% of each step, and
+>   the camera orbits downtown at about 3°/s until the person touches the map. The hour strip is a
+>   day curve (bar height = citywide expected rides, from `/api/day`). Any picked hour pauses it.
+>   Further front-end ideas: `reports/v2026/phase_d/FRONTEND_PLAN.md`.
+> - **Motion:** the kit's motion layer is back in `web/public/assets/motion/` (copied from the kit,
+>   unedited); the hour card is the `.hero[data-enter]`. Panels drag on desktop, the station panel is
+>   a resizable sheet on phones (`web/src/lib/useFloatingPanel.ts`). Reduced motion: no fly-in, no morphs.
+> - **Cartography skill:** station layers under the labels; light-map labels (`#4a4a4a`, white 80%
+>   halo, 1.2px); never colour alone (height + colour); the busiest list is the accessible alternative.
+> - **Gate:** `GATE: OPEN 3` after three rounds. Open FAILs, all panel padding against the page's
+>   edge line (13px): `container-edges` on the credits line, `row-lines` on the hour strip,
+>   `off-grid` on the credits line at 390. Waivers (5): `map-link` (OSM attribution),
+>   `moment-none`, `container` (page), `container-edges` on `div#root` and on the map canvas.
+>   Perf on the production build: transfer 484 KiB PASS; JS parsed 1.3 MiB FAIL (MapLibre's
+>   WebGL engine); "broken requests" only because the static check runs without the API.
+
 ## 1. References (Firecrawl, 1440×900, captured 2026-11-19)
 
 | Reference | Capture | What we take | What we avoid |

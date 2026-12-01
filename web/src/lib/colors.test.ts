@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { RAMP, colorFor, relativeLuminance } from './colors'
 
 describe('demand ramp', () => {
-  it('gets lighter at every stop so order survives colour-vision deficiency', () => {
+  it('gets darker at every stop so order survives colour-vision deficiency', () => {
     const lum = RAMP.map((stop) => relativeLuminance(stop.color))
     for (let i = 1; i < lum.length; i += 1) {
-      expect(lum[i]).toBeGreaterThan(lum[i - 1] ?? 0)
+      expect(lum[i]).toBeLessThan(lum[i - 1] ?? 1)
     }
   })
 

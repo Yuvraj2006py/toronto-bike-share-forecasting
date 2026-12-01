@@ -41,3 +41,9 @@ export function fmt(value: number | null, digits = 1): string {
   if (value === null || !Number.isFinite(value)) return '–'
   return value.toFixed(digits)
 }
+
+/** Whole counts with thousands separators ("9,430"). */
+export function fmtCount(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '–'
+  return Math.round(value).toLocaleString('en-CA')
+}

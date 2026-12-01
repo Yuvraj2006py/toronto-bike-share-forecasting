@@ -67,6 +67,7 @@ function Shell() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#busiest-panel">Skip to the busiest stations list</a>
       <MapView />
       <div className="overlay">
         <ContextCard />

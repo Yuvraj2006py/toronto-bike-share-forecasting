@@ -1,4 +1,4 @@
-import type { MapResponse, MetaResponse, StationResponse } from './types'
+import type { DayResponse, MapResponse, MetaResponse, StationResponse } from './types'
 
 export type ApiErrorKind = 'not-prepared' | 'not-found' | 'network' | 'server'
 
@@ -49,6 +49,7 @@ export const api = {
   meta: (signal?: AbortSignal) => getJson<MetaResponse>('/api/meta', signal),
   map: (hour: string | null, signal?: AbortSignal) =>
     getJson<MapResponse>(withHour('/api/map', hour), signal),
+  day: (hour: string, signal?: AbortSignal) => getJson<DayResponse>(withHour('/api/day', hour), signal),
   station: (stationId: number, hour: string, signal?: AbortSignal) =>
     getJson<StationResponse>(withHour(`/api/station/${stationId}`, hour), signal),
 }

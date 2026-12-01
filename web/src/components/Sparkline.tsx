@@ -5,7 +5,7 @@ const W = 300
 const H = 96
 const PAD = { top: 8, right: 8, bottom: 18, left: 8 }
 
-type SeriesKey = 'actual' | 'gbm_pred' | 'weekly_naive'
+type SeriesKey = 'actual' | 'gbm_pred' | 'weekly_naive' | 'baseline'
 
 function pathFor(points: SeriesPoint[], key: SeriesKey, yMax: number): string {
   const innerW = W - PAD.left - PAD.right
@@ -14,7 +14,7 @@ function pathFor(points: SeriesPoint[], key: SeriesKey, yMax: number): string {
   let d = ''
   let pen = false
   points.forEach((p, i) => {
-    const v = p[key]
+    const v = p[key] ?? null
     if (v === null) {
       pen = false
       return
@@ -29,7 +29,12 @@ function pathFor(points: SeriesPoint[], key: SeriesKey, yMax: number): string {
 
 export function Sparkline({ series }: { series: SeriesPoint[] }) {
   if (series.length < 2) return <p className="muted">Not enough history for a trend.</p>
-  const values = series.flatMap((p) => [p.actual, p.gbm_pred, p.weekly_naive]).filter((v): v is number => v !== null)
+  const hasBaseline = series.some((p) => p.baseline !== undefined && p.baseline !== null)
+  const refKey: SeriesKey = hasBaseline ? 'baseline' : 'weekly_naive'
+  const refLabel = hasBaseline ? '4-week avg' : 'Last week'
+  const values = series
+    .flatMap((p) => [p.actual, p.gbm_pred, p[refKey] ?? null])
+    .filter((v): v is number => v !== null)
   const yMax = Math.max(1, ...values)
   const first = series[0] as SeriesPoint
   const last = series[series.length - 1] as SeriesPoint
@@ -39,9 +44,9 @@ export function Sparkline({ series }: { series: SeriesPoint[] }) {
 
   return (
     <figure className="spark">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Departures over the last ${series.length} hours: actual, model prediction and last week's count`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Departures over the last ${series.length} hours: actual, model prediction and ${refLabel.toLowerCase()}`}>
         <line x1={PAD.left} x2={W - PAD.right} y1={H - PAD.bottom} y2={H - PAD.bottom} className="spark__axis" />
-        <path d={pathFor(series, 'weekly_naive', yMax)} className="spark__weekly" />
+        <path d={pathFor(series, refKey, yMax)} className="spark__weekly" />
         <path d={pathFor(series, 'actual', yMax)} className="spark__actual" />
         <path d={pathFor(series, 'gbm_pred', yMax)} className="spark__gbm" />
         {lastY !== null && <circle cx={lastX} cy={lastY} r={3.5} className="spark__dot" />}
@@ -51,7 +56,7 @@ export function Sparkline({ series }: { series: SeriesPoint[] }) {
       <ul className="spark__key" aria-hidden="true">
         <li><i className="key key--gbm" />Model</li>
         <li><i className="key key--actual" />Actual</li>
-        <li><i className="key key--weekly" />Last week</li>
+        <li><i className="key key--weekly" />{refLabel}</li>
       </ul>
     </figure>
   )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canStep, dayHours, formatClock, formatDay, formatHour, stepHour } from './hour'
+import { canStep, dayHours, formatClock, formatDay, formatHour, nextInDay, stepHour } from './hour'
 
 describe('stepHour', () => {
   it('moves by whole hours across midnight without timezone drift', () => {
@@ -38,5 +38,17 @@ describe('formatting', () => {
   })
   it('formats the visitor clock from the API', () => {
     expect(formatClock('2026-11-19T22:32')).toBe('Thu 10:32 PM')
+  })
+})
+
+describe('nextInDay', () => {
+  const min = '2024-09-01T00:00:00'
+  const max = '2024-09-30T23:00:00'
+  it('steps one hour and wraps 11 PM to midnight of the same day', () => {
+    expect(nextInDay('2024-09-23T08:00:00', min, max)).toBe('2024-09-23T09:00:00')
+    expect(nextInDay('2024-09-23T23:00:00', min, max)).toBe('2024-09-23T00:00:00')
+  })
+  it('skips hours outside the window', () => {
+    expect(nextInDay('2024-09-30T23:00:00', '2024-09-30T05:00:00', max)).toBe('2024-09-30T05:00:00')
   })
 })

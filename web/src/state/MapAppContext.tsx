@@ -1,8 +1,8 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
-import type { MapResponse, MetaResponse, StationFeature, StationResponse } from '../api/types'
-import { canStep, stepHour } from '../lib/hour'
+import type { DayResponse, MapResponse, MetaResponse, StationFeature, StationResponse } from '../api/types'
+import { canStep, nextInDay, stepHour } from '../lib/hour'
 import {
   readContextCollapsed,
   readSideCollapsed,
@@ -33,6 +33,12 @@ export interface MapAppState {
   listOpen: boolean
   contextCollapsed: boolean
   sideCollapsed: boolean
+  /** The time-lapse: the map steps through the day on its own. */
+  playing: boolean
+  /** Counts presses of Play, so a view can tell one time-lapse run from the next. */
+  playSession: number
+  /** Citywide expected rides for each hour of the shown day (the time strip's curve). */
+  day: DayResponse | null
 }
 
 export interface MapAppActions {
@@ -44,6 +50,7 @@ export interface MapAppActions {
   setListOpen: (open: boolean) => void
   setContextCollapsed: (collapsed: boolean) => void
   setSideCollapsed: (collapsed: boolean) => void
+  togglePlay: () => void
 }
 
 export interface MapAppMeta {
@@ -65,6 +72,9 @@ interface MapAppValue {
 const MapAppContext = createContext<MapAppValue | null>(null)
 
 const BUSIEST_COUNT = 8
+/** One hour of the time-lapse on screen; a day plays in about 40 seconds. */
+export const PLAY_STEP_MS = 1700
+const CACHE_LIMIT = 72
 const FALLBACK_SCALE_MAX = 10
 
 function toApiError(error: unknown): ApiError {
@@ -105,6 +115,12 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
   const [contextCollapsed, setContextCollapsedState] = useState(readContextCollapsed)
   const [sideCollapsed, setSideCollapsedState] = useState(readSideCollapsed)
   const mapRef = useRef<MapResponse | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [playSession, setPlaySession] = useState(0)
+  const [day, setDay] = useState<DayResponse | null>(null)
+  // Hours already fetched, so the time-lapse (and stepping back) never waits on the network.
+  const cacheRef = useRef(new Map<string, MapResponse>())
+  const inflightRef = useRef(new Map<string, Promise<MapResponse>>())
   const selectionRef = useRef(selection)
   const skippingUrlSync = useRef(false)
   selectionRef.current = selection
@@ -117,12 +133,39 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
     return () => controller.abort()
   }, [request.nonce])
 
+  const remember = useCallback((data: MapResponse) => {
+    const cache = cacheRef.current
+    cache.set(data.context.hour_ts, data)
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
+  }, [])
+
+  const prefetch = useCallback(
+    (hourTs: string) => {
+      if (cacheRef.current.has(hourTs) || inflightRef.current.has(hourTs)) return
+      const p = api.map(hourTs).then((data) => {
+        remember(data)
+        return data
+      })
+      inflightRef.current.set(hourTs, p)
+      p.catch(() => undefined).finally(() => inflightRef.current.delete(hourTs))
+    },
+    [remember],
+  )
+
   useEffect(() => {
+    const cached = request.hour ? cacheRef.current.get(request.hour) : undefined
+    if (cached) {
+      mapRef.current = cached
+      setMap({ status: 'ready', data: cached })
+      return
+    }
     const controller = new AbortController()
     setMap({ status: 'loading', previous: mapRef.current })
-    api
-      .map(request.hour, controller.signal)
+    const pending = request.hour ? inflightRef.current.get(request.hour) : undefined
+    ;(pending ?? api.map(request.hour, controller.signal))
       .then((data) => {
+        if (controller.signal.aborted) return
+        remember(data)
         mapRef.current = data
         setMap({ status: 'ready', data })
         if (data.demo.from_clock) setClock({ hour: data.context.hour_ts, local: data.demo.clock_local })
@@ -132,11 +175,37 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
         setMap({ status: 'error', error: toApiError(error), previous: mapRef.current })
       })
     return () => controller.abort()
-  }, [request])
+  }, [request, remember])
 
   const mapData = dataOf(map)
   const hour = mapData?.context.hour_ts ?? null
   const selectedId = selection?.stationId ?? null
+  const dayKey = hour?.slice(0, 10) ?? null
+
+  useEffect(() => {
+    if (hour === null) return
+    const controller = new AbortController()
+    api.day(hour, controller.signal).then(setDay).catch(() => {
+      // the curve is decoration on the time strip; the map carries on without it
+    })
+    return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayKey])
+
+  // The time-lapse: once an hour is on screen, fetch the next two and move on after PLAY_STEP_MS.
+  useEffect(() => {
+    if (!playing || map.status !== 'ready' || hour === null || !meta) return
+    const next = nextInDay(hour, meta.hour_min, meta.hour_max)
+    if (next === null) {
+      setPlaying(false)
+      return
+    }
+    prefetch(next)
+    const after = nextInDay(next, meta.hour_min, meta.hour_max)
+    if (after) prefetch(after)
+    const timer = window.setTimeout(() => setRequest((r) => ({ hour: next, nonce: r.nonce + 1 })), PLAY_STEP_MS)
+    return () => window.clearTimeout(timer)
+  }, [playing, map.status, hour, meta, prefetch])
 
   useEffect(() => {
     if (selectedId === null || hour === null) {
@@ -165,7 +234,7 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
         setSideCollapsedState(false)
         writeSideCollapsed(false)
       }
-      queuePromise.resolve().then(() => {
+      Promise.resolve().then(() => {
         skippingUrlSync.current = false
       })
     }
@@ -179,8 +248,17 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
 
   const bounds = useMemo(() => (meta ? { min: meta.hour_min, max: meta.hour_max } : null), [meta])
 
+  // Any hour the person picks stops the time-lapse.
   const goToHour = useCallback((next: string) => {
+    setPlaying(false)
     setRequest((r) => ({ hour: next, nonce: r.nonce + 1 }))
+  }, [])
+
+  const togglePlay = useCallback(() => {
+    setPlaying((p) => {
+      if (!p) setPlaySession((n) => n + 1)
+      return !p
+    })
   }, [])
 
   const step = useCallback(
@@ -193,6 +271,7 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
   )
 
   const goNow = useCallback(() => {
+    setPlaying(false)
     setRequest((r) => ({ hour: null, nonce: r.nonce + 1 }))
   }, [])
 
@@ -250,6 +329,9 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
         listOpen,
         contextCollapsed,
         sideCollapsed,
+        playing,
+        playSession,
+        day,
       },
       actions: {
         step,
@@ -260,6 +342,7 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
         setListOpen,
         setContextCollapsed,
         setSideCollapsed,
+        togglePlay,
       },
       meta: {
         hour,
@@ -287,6 +370,10 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
       retry,
       setContextCollapsed,
       setSideCollapsed,
+      togglePlay,
+      playing,
+      playSession,
+      day,
       hour,
       mapData,
       busiest,

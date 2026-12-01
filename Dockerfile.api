@@ -5,7 +5,7 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    APP_DATA_DIR=/data/processed
+    APP_DATA_DIR=/data/processed/v2026/app
 
 RUN useradd --create-home --uid 10001 appuser
 

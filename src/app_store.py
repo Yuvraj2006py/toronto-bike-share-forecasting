@@ -17,18 +17,22 @@ import pandas as pd
 
 from src.app_data import build_hour_context
 
-PREDS_FILE = "app_hourly_preds_2024_09.parquet"
+PREDS_FILE = "app_hourly_preds.parquet"  # v2026 (src/v2026/app_prep.py)
+LEGACY_PREDS_FILE = "app_hourly_preds_2024_09.parquet"  # 2024 POC (src/phase6_prep.py)
 STATIONS_FILE = "stations_geo.parquet"
 META_FILE = "app_meta.json"
 
-PREDICTION_COLUMNS = ["actual", "weekly_naive", "gbm_pred", "poisson_pred"]
+# Shown in the station panel when present. v2026 has the median and the 4-week baseline;
+# the POC has the Poisson GLM instead.
+PREDICTION_COLUMNS = ["actual", "gbm_pred", "gbm_median", "station_how_4w", "weekly_naive",
+                      "poisson_pred"]
 LAG_COLUMNS = ["lag_1h", "lag_24h", "lag_168h", "roll_mean_24h"]
 SERIES_HOURS = 24
 
 ATTRIBUTION = [
     {"label": "Ridership: City of Toronto, Open Government Licence – Toronto",
      "url": "https://open.toronto.ca/open-data-licence/"},
-    {"label": "Weather: Open-Meteo (observed, historical)", "url": "https://open-meteo.com/"},
+    {"label": "Weather: Open-Meteo", "url": "https://open-meteo.com/"},
     {"label": "Stations: Bike Share Toronto GBFS",
      "url": "https://tor.publicbikesystem.net/ube/gbfs/v1/"},
     {"label": "Basemap: OpenFreeMap, © OpenStreetMap contributors",
@@ -64,11 +68,14 @@ class AppStore:
     @classmethod
     def load(cls, data_dir: Path) -> "AppStore":
         preds_path = data_dir / PREDS_FILE
+        if not preds_path.exists() and (data_dir / LEGACY_PREDS_FILE).exists():
+            preds_path = data_dir / LEGACY_PREDS_FILE
         stations_path = data_dir / STATIONS_FILE
         missing = [p.name for p in (preds_path, stations_path) if not p.exists()]
         if missing:
             raise DataUnavailable(
-                f"missing {', '.join(missing)} in {data_dir}; run `python -m src.phase6_prep` first"
+                f"missing {', '.join(missing)} in {data_dir}; run `python -m src.v2026.app_prep` "
+                "(or `python -m src.phase6_prep` for the 2024 POC) first"
             )
         preds = pd.read_parquet(preds_path)
         preds["hour_ts"] = pd.to_datetime(preds["hour_ts"])
@@ -89,6 +96,37 @@ class AppStore:
         on_map = self.preds["station_id"].isin(self.stations.index)
         # Fixed colour scale across every hour so scrubbing time shows real change.
         self.pred_scale_max = float(np.quantile(self.preds.loc[on_map, "gbm_pred"], 0.99))
+        self.prediction_columns = [c for c in PREDICTION_COLUMNS if c in self.preds.columns]
+        self.baseline = "station_how_4w" if "station_how_4w" in self.preds.columns else "weekly_naive"
+        self.accuracy = self._station_accuracy()
+        mapped = self.preds[on_map]
+        # Citywide totals per hour over stations on the map: the time strip's day curve.
+        self.hour_totals = mapped.groupby("hour_ts").agg(
+            predicted_total=("gbm_pred", "sum"), actual_total=("actual", "sum")
+        )
+
+    @property
+    def window_label(self) -> str:
+        return str(self.meta.get("window_label", "Sep 2024"))
+
+    def _station_accuracy(self) -> pd.DataFrame:
+        """Per-station track record over the whole window: how far off the model usually is."""
+        p = self.preds
+        frame = pd.DataFrame({
+            "station_id": p["station_id"],
+            "actual": p["actual"],
+            "gbm_pred": p["gbm_pred"],
+            "gbm_err": (p["gbm_pred"] - p["actual"]).abs(),
+            "base_err": (p[self.baseline] - p["actual"]).abs(),
+        })
+        g = frame.groupby("station_id")
+        return pd.DataFrame({
+            "hours": g.size(),
+            "gbm_mae": g["gbm_err"].mean(),
+            "baseline_mae": g["base_err"].mean(),
+            "actual_total": g["actual"].sum(),
+            "predicted_total": g["gbm_pred"].sum(),
+        })
 
     def hour_rows(self, hour: pd.Timestamp) -> pd.DataFrame:
         key = pd.Timestamp(hour)
@@ -115,12 +153,15 @@ class AppStore:
                     "station_id": int(sid),
                     "name": name,
                     "gbm_pred": _round(gbm),
+                    "gbm_median": _round(med, 0),
                     "actual": _round(actual, 0),
                 },
             }
-            for sid, name, lat, lon, gbm, actual in zip(
+            for sid, name, lat, lon, gbm, med, actual in zip(
                 mapped["station_id"], geo["name"], geo["lat"], geo["lon"],
-                mapped["gbm_pred"], mapped["actual"],
+                mapped["gbm_pred"],
+                mapped["gbm_median"] if "gbm_median" in mapped else [None] * len(mapped),
+                mapped["actual"],
             )
         ]
         return {
@@ -149,10 +190,11 @@ class AppStore:
         window = hist[(hist["hour_ts"] >= start) & (hist["hour_ts"] <= hour)]
         series = [
             {"hour_ts": ts.isoformat(), "actual": _round(a, 0), "gbm_pred": _round(g),
-             "weekly_naive": _round(w, 0)}
-            for ts, a, g, w in zip(window["hour_ts"], window["actual"], window["gbm_pred"],
-                                   window["weekly_naive"])
+             "weekly_naive": _round(w, 0), "baseline": _round(b)}
+            for ts, a, g, w, b in zip(window["hour_ts"], window["actual"], window["gbm_pred"],
+                                      window["weekly_naive"], window[self.baseline])
         ]
+        acc = self.accuracy.loc[station_id] if station_id in self.accuracy.index else None
         return {
             "station": {
                 "station_id": int(station_id),
@@ -162,9 +204,32 @@ class AppStore:
                 "capacity": None if pd.isna(geo.get("capacity")) else int(geo["capacity"]),
             },
             "context": build_hour_context(row),
-            "predictions": {c: _round(row[c]) for c in PREDICTION_COLUMNS},
+            "predictions": {c: _round(row[c]) for c in self.prediction_columns},
+            "accuracy": None if acc is None else {
+                "hours": int(acc["hours"]),
+                "gbm_mae": _round(acc["gbm_mae"]),
+                "baseline_mae": _round(acc["baseline_mae"]),
+                "baseline": self.baseline,
+                "actual_total": _round(acc["actual_total"], 0),
+                "predicted_total": _round(acc["predicted_total"], 0),
+            },
             "lags": {c: _round(row[c]) for c in LAG_COLUMNS},
             "series": series,
+        }
+
+    def day_payload(self, hour: pd.Timestamp) -> dict[str, Any]:
+        """The 24 hours of the day that holds `hour`: citywide expected and actual rides."""
+        key = pd.Timestamp(hour)
+        if key not in self._hour_slices:
+            self.hour_rows(key)  # raises HourNotFound with the window in the message
+        day = key.normalize()
+        totals = self.hour_totals.loc[(self.hour_totals.index >= day) & (self.hour_totals.index < day + pd.Timedelta(days=1))]
+        return {
+            "day": day.date().isoformat(),
+            "hours": [
+                {"hour_ts": ts.isoformat(), "predicted_total": _round(p, 1), "actual_total": _round(a, 0)}
+                for ts, p, a in zip(totals.index, totals["predicted_total"], totals["actual_total"])
+            ],
         }
 
     def meta_payload(self) -> dict[str, Any]:
@@ -177,5 +242,10 @@ class AppStore:
             "stations_missing_geo": int(self.meta.get("stations_missing_geo", 0)),
             "pred_scale_max": round(self.pred_scale_max, 2),
             "mae_check": self.meta.get("mae_check", {}),
+            "model_version": str(self.meta.get("model_version", "poc_2024")),
+            "window_label": self.window_label,
+            "weather_note": str(self.meta.get(
+                "weather_note", "Weather is what was observed in that hour, not a forecast.")),
+            "baseline": self.baseline,
             "attribution": ATTRIBUTION,
         }

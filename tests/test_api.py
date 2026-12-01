@@ -131,6 +131,8 @@ def test_station_detail_bundles_context_lags_and_series(client: TestClient):
     assert body["context"]["precip_mm"] == pytest.approx(1.5)
     assert body["lags"] == {"lag_1h": 5.0, "lag_24h": 3.0, "lag_168h": 16.0, "roll_mean_24h": 6.25}
     assert set(body["predictions"]) == {"actual", "weekly_naive", "gbm_pred", "poisson_pred"}
+    assert body["accuracy"]["baseline"] == "weekly_naive"
+    assert body["accuracy"]["hours"] == len(HOURS)
     hours = [p["hour_ts"] for p in body["series"]]
     assert hours == sorted(hours)
     assert "2024-09-23T08:00:00" in hours
@@ -148,7 +150,7 @@ def test_missing_data_dir_returns_503(tmp_path: Path):
         assert c.get("/api/health").json()["data_loaded"] is False
         r = c.get("/api/map")
         assert r.status_code == 503
-        assert "phase6_prep" in r.json()["detail"]
+        assert "app_prep" in r.json()["detail"]
 
 
 def test_meta_lists_hour_range_and_attribution(client: TestClient):
@@ -157,3 +159,53 @@ def test_meta_lists_hour_range_and_attribution(client: TestClient):
     assert body["hour_max"] == "2024-09-24T23:00:00"
     assert len(body["attribution"]) >= 3
     assert np.isfinite(body["pred_scale_max"])
+
+
+def _write_v2026_fixture(data_dir: Path) -> None:
+    """Same layout, but the v2026 file name and columns (median + 4-week baseline, no Poisson)."""
+    _write_fixture(data_dir)
+    legacy = data_dir / "app_hourly_preds_2024_09.parquet"
+    df = pd.read_parquet(legacy).drop(columns=["poisson_pred"])
+    df["station_how_4w"] = 1.0
+    df["gbm_median"] = np.floor(df["gbm_pred"])
+    df.to_parquet(data_dir / "app_hourly_preds.parquet", index=False)
+    legacy.unlink()
+    (data_dir / "app_meta.json").write_text(
+        json.dumps({"stations_missing_geo": 1, "mae_check": {}, "model_version": "v2026",
+                    "window_label": "Aug–Sep 2026", "weather_note": "day-before forecast"}),
+        encoding="utf-8",
+    )
+
+
+def test_v2026_data_serves_median_baseline_and_window_label(tmp_path: Path):
+    _write_v2026_fixture(tmp_path)
+    app = create_app(data_dir=tmp_path, clock=lambda: datetime(2026, 11, 16, 8, 20, tzinfo=TORONTO))
+    with TestClient(app) as c:
+        meta = c.get("/api/meta").json()
+        assert meta["model_version"] == "v2026"
+        assert meta["window_label"] == "Aug–Sep 2026"
+        assert meta["baseline"] == "station_how_4w"
+        m = c.get("/api/map").json()
+        assert "Aug–Sep 2026" in m["demo"]["note"]
+        props = m["features"]["features"][0]["properties"]
+        assert props["gbm_median"] == np.floor(props["gbm_pred"])
+        s = c.get("/api/station/7006", params={"hour": "2024-09-23T08:00:00"}).json()
+        assert set(s["predictions"]) == {"actual", "gbm_pred", "gbm_median", "station_how_4w",
+                                         "weekly_naive"}
+        assert s["accuracy"]["baseline"] == "station_how_4w"
+        assert s["series"][0]["baseline"] == 1.0
+
+
+def test_day_curve_lists_each_hour_of_that_day(client: TestClient):
+    body = client.get("/api/day", params={"hour": "2024-09-23T08:00:00"}).json()
+    assert body["day"] == "2024-09-23"
+    hours = [h["hour_ts"] for h in body["hours"]]
+    assert len(hours) == 24 and hours[0] == "2024-09-23T00:00:00" and hours[-1] == "2024-09-23T23:00:00"
+    # only stations with a location count, matching the map's predicted_total
+    m = client.get("/api/map", params={"hour": "2024-09-23T08:00:00"}).json()
+    eight = next(h for h in body["hours"] if h["hour_ts"] == "2024-09-23T08:00:00")
+    assert eight["predicted_total"] == pytest.approx(m["stats"]["predicted_total"], abs=0.1)
+
+
+def test_day_curve_outside_window_is_404(client: TestClient):
+    assert client.get("/api/day", params={"hour": "2023-01-01T00:00:00"}).status_code == 404

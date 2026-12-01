@@ -20,6 +20,7 @@ export interface StationProps {
   station_id: number
   name: string
   gbm_pred: number | null
+  gbm_median?: number | null
   actual: number | null
 }
 
@@ -53,6 +54,16 @@ export interface SeriesPoint {
   actual: number | null
   gbm_pred: number | null
   weekly_naive: number | null
+  baseline?: number | null
+}
+
+export interface StationAccuracy {
+  hours: number
+  gbm_mae: number | null
+  baseline_mae: number | null
+  baseline: string
+  actual_total: number | null
+  predicted_total: number | null
 }
 
 export interface StationResponse {
@@ -68,8 +79,11 @@ export interface StationResponse {
     actual: number | null
     weekly_naive: number | null
     gbm_pred: number | null
-    poisson_pred: number | null
+    gbm_median?: number | null
+    station_how_4w?: number | null
+    poisson_pred?: number | null
   }
+  accuracy?: StationAccuracy | null
   lags: {
     lag_1h: number | null
     lag_24h: number | null
@@ -77,6 +91,17 @@ export interface StationResponse {
     roll_mean_24h: number | null
   }
   series: SeriesPoint[]
+}
+
+export interface DayHour {
+  hour_ts: string
+  predicted_total: number | null
+  actual_total: number | null
+}
+
+export interface DayResponse {
+  day: string
+  hours: DayHour[]
 }
 
 export interface Attribution {
@@ -92,5 +117,9 @@ export interface MetaResponse {
   stations_missing_geo: number
   pred_scale_max: number
   mae_check: Record<string, unknown>
+  model_version?: string
+  window_label?: string
+  weather_note?: string
+  baseline?: string
   attribution: Attribution[]
 }

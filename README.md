@@ -131,14 +131,17 @@ Raw data, DuckDB, parquet and model files stay local (`data/`, `models/` are git
 docker compose up --build      # map http://localhost:8080 · API :8000/api/health · lab :8501
 ```
 
-> The map and lab still serve the **2024 proof of concept** (September 2024 predictions replayed onto your
-> current weekday and hour). Pointing them at the v2026 model is the next milestone.
+> The map serves the **v2026 model**, replaying the Aug–Sep 2026 test window onto your current weekday and
+> hour (not a live forecast yet). Each station shows the expected departures (mean), the most likely single
+> number (Poisson median), the 4-week-average baseline and its track record over the window. The Streamlit
+> lab still shows the 2024 POC.
 
 Without Docker:
 
 ```bash
-python -m src.phase6_prep          # once: GBFS station locations + September scored parquet
-uvicorn src.api:app --port 8000
+python -m src.phase6_prep          # once: GBFS station locations (+ the 2024 POC table the lab uses)
+python -m src.v2026.app_prep       # v2026 map table -> data/processed/v2026/app/ (needs the backtest)
+uvicorn src.api:app --port 8000    # APP_DATA_DIR=data/processed serves the 2024 POC instead
 cd web && npm install && npm run dev   # http://localhost:5173 (proxies /api)
 streamlit run app/streamlit_lab.py     # http://localhost:8501
 ```
@@ -174,7 +177,10 @@ tests/        pipeline, modeling, API tests
 
 ## Roadmap
 
-- Point the map and API at the v2026 model; show mean and median
+- ~~Point the map and API at the v2026 model; show mean and median~~ (done 2026-11-30)
+- Estimate live departures from the GBFS poller (drops in bike count) and check them against the
+  official trip files
+- Hourly live forecast job on the VM, plus live bikes/docks on the map
 - Use live inventory to flag empty-station hours (censored demand) in training
 - Station availability forecasting ("will there be a bike in 30 minutes?") from the live data
 - Public deployment of the map + API

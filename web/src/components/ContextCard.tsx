@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { dayType, dayTypeLabel, fmt, precipLabel, tempLabel, windLabel } from '../lib/context'
+import { dayType, dayTypeLabel, fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
 import { formatClock, formatDay, formatHour } from '../lib/hour'
+import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { useMapApp } from '../state/MapAppContext'
+import { Grip } from './Grip'
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -21,15 +23,17 @@ function Chevron({ open }: { open: boolean }) {
 export function ContextCard() {
   const { state, actions, meta } = useMapApp()
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [panelRef, panel] = useFloatingPanel<HTMLElement>('context')
   const data = meta.mapData
   const ctx = data?.context ?? null
   const stats = data?.stats ?? null
   const collapsed = state.contextCollapsed
 
+  const windowLabel = state.meta?.window_label ?? 'the test window'
   const origin =
     meta.isNow && state.clockLocal
-      ? `Your clock reads ${formatClock(state.clockLocal)}, so the map shows the same weekday and hour from the September 2024 test month.`
-      : 'You picked this hour from the September 2024 test month.'
+      ? `Your clock reads ${formatClock(state.clockLocal)}, so the map shows the same weekday and hour from the ${windowLabel} test window.`
+      : `You picked this hour from the ${windowLabel} test window.`
 
   if (collapsed) {
     return (
@@ -40,21 +44,30 @@ export function ContextCard() {
         aria-expanded={false}
         aria-controls="context-panel"
       >
-        <span className="edge-tab__time mono">{ctx ? formatHour(ctx.hour_ts) : '—'}</span>
-        <span className="edge-tab__label">Hour context</span>
+        <span className="edge-tab__time num">{ctx ? formatHour(ctx.hour_ts) : '—'}</span>
+        <span className="edge-tab__label">Hour and weather</span>
       </button>
     )
   }
 
   return (
-    <section className="hero panel context" id="context-panel" data-enter aria-labelledby="hero-title">
-      <header className="context__head">
-        <p className="eyebrow">Toronto Bike Share · next-hour demand</p>
+    <section
+      ref={panelRef}
+      style={panel.style}
+      className="hero panel context"
+      id="context-panel"
+      data-enter
+      data-moved={panel.moved || undefined}
+      aria-labelledby="hero-title"
+    >
+      <header className="panel__bar">
+        <Grip panel={panel} label="the hour card" />
+        <span className="panel__spacer" />
         <button
           type="button"
-          className="btn btn--secondary btn--icon context__hide"
+          className="btn btn--ghost btn--icon panel__hide"
           onClick={() => actions.setContextCollapsed(true)}
-          aria-label="Hide hour context"
+          aria-label="Hide the hour card"
           title="Hide to free the map"
         >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -63,25 +76,25 @@ export function ContextCard() {
         </button>
       </header>
 
-      <h1 id="hero-title">
-        {stats
-          ? `${stats.stations_on_map} stations · next hour`
-          : 'Toronto stations · next hour'}
+      <h1 id="hero-title" className="context__time" aria-live="polite">
+        <span className="context__hour num">{ctx ? `${formatHour(ctx.hour_ts)}.` : '—'}</span>
+        <span className="context__title">
+          Next-hour departures at {stats ? stats.stations_on_map.toLocaleString('en-CA') : '1,000+'} Toronto stations.
+        </span>
       </h1>
+      <p className="context__day">{ctx ? formatDay(ctx.hour_ts) : 'Loading the city…'}</p>
+      <p className="context__total num" aria-live="polite">
+        {stats ? <><strong>{fmtCount(stats.predicted_total)}</strong> bikes expected to leave this hour.</> : ' '}
+      </p>
 
-      <div className="context__time" aria-live="polite">
-        <span className="context__hour mono">{ctx ? formatHour(ctx.hour_ts) : '—'}</span>
-        <span className="context__day">{ctx ? formatDay(ctx.hour_ts) : 'Loading the city…'}</span>
-      </div>
-
-      <ul className="chips" aria-label="Conditions the forecast used">
-        <li className="chip mono">{ctx ? tempLabel(ctx.temp_c) : '—'}</li>
-        <li className="chip mono">{ctx ? precipLabel(ctx.precip_mm) : '—'}</li>
-        <li className="chip mono">{ctx ? windLabel(ctx.wind_speed_kmh) : '—'}</li>
-        <li className="chip" data-tone={ctx ? dayType(ctx) : undefined}>
-          {ctx ? dayTypeLabel(dayType(ctx)) : '—'}
-        </li>
-      </ul>
+      <p className="context__weather num" aria-label="Conditions the forecast used">
+        {ctx ? (
+          <>
+            {tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}.{' '}
+            <span data-tone={dayType(ctx)}>{dayTypeLabel(dayType(ctx))}.</span>
+          </>
+        ) : '—'}
+      </p>
 
       <button
         type="button"
@@ -99,15 +112,15 @@ export function ContextCard() {
           <dl className="totals">
             <div>
               <dt>Predicted rides</dt>
-              <dd className="mono">{stats ? fmt(stats.predicted_total, 0) : '—'}</dd>
+              <dd className="num">{stats ? fmt(stats.predicted_total, 0) : '—'}</dd>
             </div>
             <div>
               <dt>Actual rides</dt>
-              <dd className="mono">{stats ? fmt(stats.actual_total, 0) : '—'}</dd>
+              <dd className="num">{stats ? fmt(stats.actual_total, 0) : '—'}</dd>
             </div>
             <div>
               <dt>Stations</dt>
-              <dd className="mono">{stats ? stats.stations_on_map : '—'}</dd>
+              <dd className="num">{stats ? stats.stations_on_map : '—'}</dd>
             </div>
           </dl>
         </div>

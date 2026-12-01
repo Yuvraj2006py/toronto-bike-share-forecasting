@@ -1,25 +1,98 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { StationFeature, StationResponse } from '../api/types'
+import type { ReactNode, Ref, RefObject } from 'react'
+import type { StationAccuracy, StationFeature, StationResponse } from '../api/types'
 import { colorFor } from '../lib/colors'
-import { fmt, precipLabel, tempLabel, windLabel } from '../lib/context'
+import { fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
 import { formatHour } from '../lib/hour'
+import type { FloatingPanel } from '../lib/useFloatingPanel'
+import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { dataOf, useMapApp } from '../state/MapAppContext'
+import { Grip } from './Grip'
 import { Sparkline } from './Sparkline'
 
 function errorPhrase(pred: number | null, actual: number | null): string {
-  if (pred === null || actual === null) return '–'
+  if (pred === null || actual === null) return 'n/a'
   const diff = pred - actual
   if (Math.abs(diff) < 0.5) return 'within half a ride'
   return `${Math.abs(diff).toFixed(1)} ${diff > 0 ? 'over' : 'under'}`
 }
 
-function HideSideButton({ onClick, label }: { onClick: () => void; label: string }) {
+function pct(a: number, b: number): string {
+  const d = ((a - b) / b) * 100
+  return `${d > 0 ? '+' : ''}${d.toFixed(0)}%`
+}
+
+function Icon({ d }: { d: string }) {
   return (
-    <button type="button" className="btn btn--secondary btn--icon side__hide" onClick={onClick} aria-label={label} title="Hide to free the map">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path d="M12.5 8h-9M12.5 8l-3-3M12.5 8l-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+const HIDE_ICON = 'M12.5 8h-9M12.5 8l-3-3M12.5 8l-3 3'
+const CLOSE_ICON = 'M3.5 3.5l9 9m0-9l-9 9'
+
+/** Shared frame for the list and the station panel: one floating card, one header bar. */
+function SideFrame({ panelRef, panel, id, className, labelledBy, gripLabel, title, titleRef, meta, actions, loading, open, children }: {
+  panelRef: RefObject<HTMLElement | null>
+  panel: FloatingPanel
+  id: string
+  className: string
+  labelledBy: string
+  gripLabel: string
+  title: ReactNode
+  titleRef?: Ref<HTMLParagraphElement>
+  meta?: ReactNode
+  actions: ReactNode
+  loading?: boolean
+  open?: boolean
+  children: ReactNode
+}) {
+  return (
+    <section
+      ref={panelRef}
+      style={panel.style}
+      className={`panel side ${className}`}
+      id={id}
+      aria-labelledby={labelledBy}
+      data-loading={loading || undefined}
+      data-open={open || undefined}
+      data-moved={panel.moved || undefined}
+      data-mode={panel.mode}
+    >
+      <header className="panel__bar side__bar">
+        <Grip panel={panel} label={gripLabel} />
+        <div className="side__heading">
+          <p className="side__title" id={labelledBy} role="heading" aria-level={2} ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
+            {title}
+          </p>
+          {meta && <p className="side__meta">{meta}</p>}
+        </div>
+        <div className="side__actions">{actions}</div>
+      </header>
+      <div className="side__body">{children}</div>
+    </section>
+  )
+}
+
+function TrackRecord({ acc, windowLabel }: { acc: StationAccuracy; windowLabel: string }) {
+  const baseName = acc.baseline === 'station_how_4w' ? 'the 4-week average' : 'copying last week'
+  const better = acc.gbm_mae !== null && acc.baseline_mae !== null && acc.gbm_mae < acc.baseline_mae
+  return (
+    <section className="block" aria-labelledby="track-title">
+      <h3 id="track-title">Track record, {windowLabel}</h3>
+      <dl className="facts">
+        <div><dt>Model is usually off by</dt><dd className="num">{fmt(acc.gbm_mae, 2)} rides/h</dd></div>
+        <div><dt>{better ? 'Better than' : 'Compared with'} {baseName}</dt><dd className="num">{fmt(acc.baseline_mae, 2)} rides/h</dd></div>
+        <div>
+          <dt>Rides predicted / actual</dt>
+          <dd className="num">
+            {fmtCount(acc.predicted_total)} / {fmtCount(acc.actual_total)}
+            {acc.predicted_total !== null && acc.actual_total ? <span className="facts__aside"> {pct(acc.predicted_total, acc.actual_total)}</span> : null}
+          </dd>
+        </div>
+      </dl>
+    </section>
   )
 }
 
@@ -28,29 +101,38 @@ function StationRows({ rows, scaleMax, onSelect }: {
   scaleMax: number
   onSelect: (id: number) => void
 }) {
+  const top = rows[0]?.properties.gbm_pred ?? 0
   return (
     <ol className="busiest" id="station-list">
-      {rows.map((f, i) => (
-        <li key={f.properties.station_id}>
-          <button
-            type="button"
-            className="busiest__row"
-            aria-label={`${f.properties.name}, ${fmt(f.properties.gbm_pred)} predicted`}
-            onClick={() => onSelect(f.properties.station_id)}
-          >
-            <span className="busiest__rank mono" aria-hidden="true">#{i + 1}</span>
-            <span className="busiest__swatch" style={{ background: colorFor(f.properties.gbm_pred, scaleMax) }} aria-hidden="true" />
-            <span className="busiest__name">{f.properties.name}</span>
-            <span className="busiest__value mono">{fmt(f.properties.gbm_pred)}</span>
-          </button>
-        </li>
-      ))}
+      {rows.map((f) => {
+        const v = f.properties.gbm_pred ?? 0
+        return (
+          <li key={f.properties.station_id}>
+            <button
+              type="button"
+              className="busiest__row"
+              aria-label={`${f.properties.name}, ${fmt(f.properties.gbm_pred)} expected departures`}
+              onClick={() => onSelect(f.properties.station_id)}
+            >
+              <span className="busiest__rank num" aria-hidden="true" />
+              <span className="busiest__name">{f.properties.name}</span>
+              <span className="busiest__value num">{fmt(f.properties.gbm_pred)}</span>
+              <span
+                className="busiest__meter"
+                aria-hidden="true"
+                style={{ inlineSize: `${top > 0 ? Math.max(4, (v / top) * 100) : 0}%`, background: colorFor(v, scaleMax) }}
+              />
+            </button>
+          </li>
+        )
+      })}
     </ol>
   )
 }
 
 export function BusiestList() {
   const { state, actions, meta } = useMapApp()
+  const [panelRef, panel] = useFloatingPanel<HTMLElement>('side', { sheet: true })
   const [query, setQuery] = useState('')
   const collapsed = state.sideCollapsed && !state.listOpen
 
@@ -73,94 +155,126 @@ export function BusiestList() {
         onClick={() => actions.setSideCollapsed(false)}
         aria-expanded={false}
       >
-        <span className="edge-tab__label">Busiest</span>
-        <span className="edge-tab__meta mono">{meta.busiest[0] ? fmt(meta.busiest[0].properties.gbm_pred) : '—'}</span>
+        <span className="edge-tab__label">Busiest stations</span>
+        <span className="edge-tab__meta num">{meta.busiest[0] ? fmt(meta.busiest[0].properties.gbm_pred) : '—'}</span>
       </button>
     )
   }
 
   return (
-    <section
-      className="panel side side--list"
+    <SideFrame
+      panelRef={panelRef}
+      panel={panel}
       id="busiest-panel"
-      aria-labelledby="busiest-title"
-      data-open={state.listOpen || undefined}
+      className="side--list"
+      labelledBy="busiest-title"
+      gripLabel="the station list"
+      title="Busiest this hour"
+      meta="Expected departures"
+      open={state.listOpen}
+      actions={
+        <>
+          <button type="button" className="btn btn--ghost btn--icon side__hide" onClick={() => actions.setSideCollapsed(true)} aria-label="Hide the station list" title="Hide to free the map">
+            <Icon d={HIDE_ICON} />
+          </button>
+          <button type="button" className="btn btn--ghost btn--icon side__close" onClick={() => actions.setListOpen(false)} aria-label="Close the station list">
+            <Icon d={CLOSE_ICON} />
+          </button>
+        </>
+      }
     >
-      <header className="side__head">
-        <p className="eyebrow">This hour</p>
-        <p className="side__title" id="busiest-title" role="heading" aria-level={2}>Busiest stations</p>
-        <HideSideButton onClick={() => actions.setSideCollapsed(true)} label="Hide busiest stations" />
-        <button type="button" className="btn btn--secondary btn--icon side__close" onClick={() => actions.setListOpen(false)} aria-label="Close the busiest stations list">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-        </button>
-      </header>
-
       <label className="side__search">
         <span className="visually-hidden">Search stations</span>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" className="side__search-icon">
+          <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search stations"
+          placeholder="Find a station"
           autoComplete="off"
           enterKeyHint="search"
         />
       </label>
 
       {rows.length === 0 ? (
-        <p className="side__hint">No stations match “{query.trim()}”.</p>
+        <p className="side__hint">No station names match “{query.trim()}”.</p>
       ) : (
         <StationRows rows={rows} scaleMax={meta.scaleMax} onSelect={(id) => actions.select(id, 'list')} />
       )}
       <p className="side__hint">
-        {query.trim() ? 'Matches by name, ranked by predicted departures.' : 'Select any dot on the map for its forecast, recent history and weather.'}
+        {query.trim() ? 'Ranked by expected departures.' : 'Select any dot for its forecast, recent rides and track record.'}
       </p>
-    </section>
+    </SideFrame>
   )
 }
 
-function StationBody({ data }: { data: StationResponse }) {
+function StationBody({ data, windowLabel }: { data: StationResponse; windowLabel: string }) {
   const { predictions: p, lags, context: ctx, station } = data
+  const hasBaseline = p.station_how_4w !== undefined
+  const basePred = hasBaseline ? (p.station_how_4w ?? null) : p.weekly_naive
+  const baseLabel = hasBaseline ? 'the 4-week average' : 'copying last week'
   return (
     <>
-      <div className="figure">
-        <span className="figure__value mono">{fmt(p.gbm_pred)}</span>
-        <span className="figure__label">predicted departures, {formatHour(ctx.hour_ts)}</span>
+      <div className="forecast">
+        <div className="figure">
+          <span className="figure__value num">{fmt(p.gbm_pred)}</span>
+          <span className="figure__label">bikes expected to leave, {formatHour(ctx.hour_ts)}</span>
+          {p.gbm_median !== undefined && (
+            <span className="figure__sub">
+              Most likely exact count <strong className="num">{fmt(p.gbm_median ?? null, 0)}</strong>
+            </span>
+          )}
+        </div>
+
+        <dl className="compare">
+          <div>
+            <dt>Actual</dt>
+            <dd className="num">{fmt(p.actual, 0)}</dd>
+          </div>
+          {hasBaseline ? (
+            <div>
+              <dt>4-week average</dt>
+              <dd className="num">{fmt(p.station_how_4w ?? null)}</dd>
+            </div>
+          ) : (
+            <div>
+              <dt>Poisson</dt>
+              <dd className="num">{fmt(p.poisson_pred ?? null)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Last week</dt>
+            <dd className="num">{fmt(p.weekly_naive, 0)}</dd>
+          </div>
+        </dl>
+        <p className="verdict">
+          The model was <strong>{errorPhrase(p.gbm_pred, p.actual)}</strong>; {baseLabel} was{' '}
+          <strong>{errorPhrase(basePred, p.actual)}</strong>.
+        </p>
       </div>
 
-      <dl className="compare">
-        <div>
-          <dt>Actual</dt>
-          <dd className="mono">{fmt(p.actual, 0)}</dd>
-        </div>
-        <div>
-          <dt>Last week</dt>
-          <dd className="mono">{fmt(p.weekly_naive, 0)}</dd>
-        </div>
-        <div>
-          <dt>Poisson</dt>
-          <dd className="mono">{fmt(p.poisson_pred)}</dd>
-        </div>
-      </dl>
-      <p className="verdict">
-        Model <strong>{errorPhrase(p.gbm_pred, p.actual)}</strong> · copying last week{' '}
-        <strong>{errorPhrase(p.weekly_naive, p.actual)}</strong>
-      </p>
+      <section className="block" aria-labelledby="spark-title">
+        <h3 id="spark-title">Last 24 hours</h3>
+        <Sparkline series={data.series} />
+      </section>
 
-      <h3>Last 24 hours</h3>
-      <Sparkline series={data.series} />
-
-      <h3>What the model looked at</h3>
-      <dl className="facts">
-        <div><dt>Previous hour</dt><dd className="mono">{fmt(lags.lag_1h, 0)}</dd></div>
-        <div><dt>Same hour yesterday</dt><dd className="mono">{fmt(lags.lag_24h, 0)}</dd></div>
-        <div><dt>Same hour last week</dt><dd className="mono">{fmt(lags.lag_168h, 0)}</dd></div>
-        <div><dt>24-hour average</dt><dd className="mono">{fmt(lags.roll_mean_24h, 2)}</dd></div>
-        <div><dt>Weather</dt><dd className="mono">{tempLabel(ctx.temp_c)} · {precipLabel(ctx.precip_mm)} · {windLabel(ctx.wind_speed_kmh)}</dd></div>
-        <div><dt>Docks</dt><dd className="mono">{station.capacity ?? '–'}</dd></div>
-      </dl>
+      <section className="block" aria-labelledby="inputs-title">
+        <h3 id="inputs-title">What the model looked at</h3>
+        <dl className="facts">
+          <div><dt>Previous hour</dt><dd className="num">{fmt(lags.lag_1h, 0)}</dd></div>
+          <div><dt>Same hour yesterday</dt><dd className="num">{fmt(lags.lag_24h, 0)}</dd></div>
+          <div><dt>Same hour last week</dt><dd className="num">{fmt(lags.lag_168h, 0)}</dd></div>
+          <div><dt>24-hour average</dt><dd className="num">{fmt(lags.roll_mean_24h, 2)}</dd></div>
+          <div><dt>Weather</dt><dd className="num">{tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}</dd></div>
+          <div><dt>Docks</dt><dd className="num">{station.capacity ?? 'n/a'}</dd></div>
+        </dl>
+      </section>
+      {data.accuracy && <TrackRecord acc={data.accuracy} windowLabel={windowLabel} />}
       <p className="side__hint">
-        Forecast one hour ahead: it uses rides up to the previous hour, so it cannot see this hour's count.
+        One hour ahead: the forecast uses rides up to the previous hour, so it never sees this hour's count.
       </p>
     </>
   )
@@ -168,6 +282,8 @@ function StationBody({ data }: { data: StationResponse }) {
 
 export function StationPanel() {
   const { state, actions } = useMapApp()
+  const [panelRef, panel] = useFloatingPanel<HTMLElement>('side', { sheet: true })
+  const windowLabel = state.meta?.window_label ?? 'the test window'
   const headingRef = useRef<HTMLParagraphElement>(null)
   const load = state.station
   const data = dataOf(load)
@@ -191,30 +307,41 @@ export function StationPanel() {
         aria-controls="station-panel"
       >
         <span className="edge-tab__label">{label}</span>
-        <span className="edge-tab__meta mono">{data ? fmt(data.predictions.gbm_pred) : '…'}</span>
+        <span className="edge-tab__meta num">{data ? fmt(data.predictions.gbm_pred) : '…'}</span>
       </button>
     )
   }
 
   return (
-    <section className="panel side side--station" id="station-panel" aria-labelledby="station-title" data-loading={load?.status === 'loading' || undefined}>
-      <header className="side__head">
-        <p className="eyebrow">Station {stationId}</p>
-        <p className="side__title" id="station-title" role="heading" aria-level={2} ref={headingRef} tabIndex={-1}>
-          {data?.station.name ?? 'Loading station…'}
-        </p>
-        <HideSideButton onClick={() => actions.setSideCollapsed(true)} label="Hide station details" />
-        <button type="button" className="btn btn--secondary btn--icon side__close" onClick={close} aria-label="Close station details">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-        </button>
-      </header>
+    <SideFrame
+      panelRef={panelRef}
+      panel={panel}
+      id="station-panel"
+      className="side--station"
+      labelledBy="station-title"
+      gripLabel="the station details"
+      title={data?.station.name ?? 'Loading station…'}
+      titleRef={headingRef}
+      meta={stationId != null ? `Station ${stationId}` : undefined}
+      loading={load?.status === 'loading'}
+      actions={
+        <>
+          <button type="button" className="btn btn--ghost btn--icon side__hide" onClick={() => actions.setSideCollapsed(true)} aria-label="Hide station details" title="Hide to free the map">
+            <Icon d={HIDE_ICON} />
+          </button>
+          <button type="button" className="btn btn--ghost btn--icon side__close" onClick={close} aria-label="Close station details">
+            <Icon d={CLOSE_ICON} />
+          </button>
+        </>
+      }
+    >
       {load?.status === 'error' ? (
         <p className="muted">{load.error.message}</p>
       ) : data ? (
-        <StationBody data={data} />
+        <StationBody data={data} windowLabel={windowLabel} />
       ) : (
         <div className="skeleton" aria-hidden="true" />
       )}
-    </section>
+    </SideFrame>
   )
 }

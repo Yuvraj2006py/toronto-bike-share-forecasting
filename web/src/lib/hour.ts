@@ -34,6 +34,18 @@ export function dayHours(iso: string): string[] {
   return Array.from({ length: 24 }, (_, i) => fromWall(new Date(start + i * HOUR_MS)))
 }
 
+/** The time-lapse's next hour: one hour on, wrapping from 11 PM back to midnight of the same day,
+ *  skipping hours outside the window. Null when no hour of the day is in the window. */
+export function nextInDay(iso: string, min: string, max: string): string | null {
+  const hours = dayHours(iso)
+  const at = hours.indexOf(iso.slice(0, 19))
+  for (let k = 1; k <= 24; k += 1) {
+    const candidate = hours[(at + k) % 24] as string
+    if (isWithin(candidate, min, max)) return candidate
+  }
+  return null
+}
+
 export function isWithin(iso: string, min: string, max: string): boolean {
   const t = toWall(iso).getTime()
   return t >= toWall(min).getTime() && t <= toWall(max).getTime()

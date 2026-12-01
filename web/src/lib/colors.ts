@@ -5,13 +5,15 @@ export interface RampStop {
   color: string
 }
 
-// Lightness rises at every stop, so the order holds under colour-vision deficiency; no violet end.
+// Daylight city model: quiet stations are pale sage, busy ones deepen to the dealt forest green
+// (#1f6b3a) and past it. Lightness falls at every stop, so the order holds under colour-vision
+// deficiency, and the colour repeats the column's height (never colour alone).
 export const RAMP: readonly RampStop[] = [
-  { at: 0, color: '#35505a' },
-  { at: 0.15, color: '#2f7a78' },
-  { at: 0.35, color: '#3fa57d' },
-  { at: 0.6, color: '#8fcf6f' },
-  { at: 1, color: '#dafa9c' },
+  { at: 0, color: '#c9dccf' },
+  { at: 0.15, color: '#93c4a4' },
+  { at: 0.35, color: '#55a072' },
+  { at: 0.6, color: '#1f6b3a' },
+  { at: 1, color: '#0b3a1f' },
 ]
 
 function hexToRgb(hex: string): [number, number, number] {

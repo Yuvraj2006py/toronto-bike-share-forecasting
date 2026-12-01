@@ -40,6 +40,8 @@ from src.live import departures as dep
 
 # Runs on the poller VM too, so only src.live is imported; the model carries its own feature order.
 MODEL_PATH = dep.PROJECT_ROOT / "models" / "v2026" / "gbm_full_poisson.joblib"
+# Arrivals model (src/v2026/arrivals.py); optional: without it the job forecasts departures only.
+ARRIVALS_MODEL_PATH = dep.PROJECT_ROOT / "models" / "v2026" / "gbm_arrivals_poisson.joblib"
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 LAT, LON = 43.65, -79.38  # same point as the training weather (src/v2026/weather.py)
 RECOMPUTE_HOURS = 48
@@ -59,7 +61,8 @@ def forecast_dir(live_dir: Path) -> Path:
 def update_hourly(live_dir: Path, now_utc: pd.Timestamp) -> pd.DataFrame:
     path = derived_path(live_dir)
     old = pd.read_parquet(path) if path.exists() else None
-    have_old = old is not None and not old.empty
+    # an hourly table from before arrivals were estimated is rebuilt once
+    have_old = old is not None and not old.empty and "arrivals" in old.columns
     # first run: the last 8 days are enough for every feature (and keep memory small on the VM)
     since = now_utc - (pd.Timedelta(hours=RECOMPUTE_HOURS) if have_old else pd.Timedelta(days=8))
     snaps = dep.read_snapshots(live_dir, since_utc=since)
@@ -82,10 +85,10 @@ def update_hourly(live_dir: Path, now_utc: pd.Timestamp) -> pd.DataFrame:
 
 # ---------- 2-3. features ----------
 
-def history_features(hourly: pd.DataFrame, target: pd.Timestamp) -> pd.DataFrame:
-    """Lag and rolling features for hour `target` (local, naive), one row per station."""
+def history_features(hourly: pd.DataFrame, target: pd.Timestamp, col: str = "departures") -> pd.DataFrame:
+    """Lag and rolling features of `col` for hour `target` (local, naive), one row per station."""
     win = hourly[(hourly["hour_ts"] >= target - pd.Timedelta(hours=168)) & (hourly["hour_ts"] < target)]
-    piv = win.pivot_table(index="station_id", columns="hour_ts", values="departures", aggfunc="first",
+    piv = win.pivot_table(index="station_id", columns="hour_ts", values=col, aggfunc="first",
                           dropna=False)
     hours = pd.date_range(target - pd.Timedelta(hours=168), target - pd.Timedelta(hours=1), freq="h")
     piv = piv.reindex(columns=hours)
@@ -147,37 +150,74 @@ def fetch_weather(target: pd.Timestamp) -> dict[str, float | None]:
 
 # ---------- 4-5. predict, save, score ----------
 
-def score_recent(live_dir: Path, hourly: pd.DataFrame, target: pd.Timestamp) -> dict:
-    """MAE of the last day's forecasts against the estimated departures, and the same-hour-last-week
-    baseline (lag_168h) on the same rows when it existed."""
+def _recent_forecasts(live_dir: Path, target: pd.Timestamp) -> pd.DataFrame | None:
     hist = forecast_dir(live_dir) / "history"
     rows = []
     for k in range(1, SCORE_WINDOW_H + 1):
         h = target - pd.Timedelta(hours=k)
         p = hist / f"date={h:%Y-%m-%d}" / f"hour={h:%H}.parquet"
         if p.exists():
-            rows.append(pd.read_parquet(p, columns=["station_id", "hour_ts", "gbm_pred", "lag_168h"]))
-    if not rows:
+            rows.append(pd.read_parquet(p))
+    return pd.concat(rows, ignore_index=True) if rows else None
+
+
+def _score(f: pd.DataFrame, hourly: pd.DataFrame, pred: str, actual: str, base: str) -> dict:
+    if pred not in f.columns or actual not in hourly.columns:
         return {"hours": 0}
-    f = pd.concat(rows, ignore_index=True)
-    j = f.merge(hourly[["station_id", "hour_ts", "departures"]], on=["station_id", "hour_ts"])
-    j = j[j["departures"].notna()]
+    j = f[["station_id", "hour_ts", pred, base]].merge(
+        hourly[["station_id", "hour_ts", actual]], on=["station_id", "hour_ts"])
+    j = j[j[actual].notna() & j[pred].notna()]
     if j.empty:
         return {"hours": 0}
     out = {
         "hours": int(j["hour_ts"].nunique()),
         "rows": int(len(j)),
-        "gbm_mae": float((j["gbm_pred"] - j["departures"]).abs().mean()),
-        "mean_departures": float(j["departures"].mean()),
-        "predicted_total": float(j["gbm_pred"].sum()),
-        "estimated_total": float(j["departures"].sum()),
+        "gbm_mae": float((j[pred] - j[actual]).abs().mean()),
+        f"mean_{actual}": float(j[actual].mean()),
+        "predicted_total": float(j[pred].sum()),
+        "estimated_total": float(j[actual].sum()),
     }
-    b = j[j["lag_168h"].notna()]
+    b = j[j[base].notna()]
     if len(b):
         out["baseline_rows"] = int(len(b))
-        out["baseline_mae"] = float((b["lag_168h"] - b["departures"]).abs().mean())
-        out["gbm_mae_on_baseline_rows"] = float((b["gbm_pred"] - b["departures"]).abs().mean())
+        out["baseline_mae"] = float((b[base] - b[actual]).abs().mean())
+        out["gbm_mae_on_baseline_rows"] = float((b[pred] - b[actual]).abs().mean())
     return out
+
+
+def score_recent(live_dir: Path, hourly: pd.DataFrame, target: pd.Timestamp) -> dict:
+    """MAE of the last day's forecasts against the estimated departures, and the same-hour-last-week
+    baseline (lag_168h) on the same rows when it existed. Arrivals are scored the same way under
+    `arrivals` once the job forecasts them."""
+    f = _recent_forecasts(live_dir, target)
+    if f is None:
+        return {"hours": 0}
+    out = _score(f, hourly, "gbm_pred", "departures", "lag_168h")
+    if "arr_pred" in f.columns:
+        out["arrivals"] = _score(f, hourly, "arr_pred", "arrivals", "arr_lag_168h")
+    return out
+
+
+def arrivals_forecast(hourly: pd.DataFrame, target: pd.Timestamp, dep_feats: pd.DataFrame,
+                      context: dict, model_path: Path) -> pd.DataFrame:
+    """Arrivals for hour `target`: arrival history features, the same calendar and weather, and the
+    departures context the model may use (the station's and the city's departures last hour)."""
+    a = history_features(hourly, target, "arrivals").reindex(dep_feats.index)
+    for k, v in context.items():
+        a[k] = np.nan if v is None else v
+    prev = hourly[hourly["hour_ts"] == target - pd.Timedelta(hours=1)]
+    a["dep_lag_1h"] = dep_feats["lag_1h"]
+    a["city_dep_lag_1h"] = float(prev["departures"].sum()) if prev["departures"].notna().any() else np.nan
+    model = joblib.load(model_path)
+    cols = list(model.feature_names_in_)
+    pred = np.clip(np.asarray(model.predict(a[cols].astype("float64")), dtype="float64"), 0, None)
+    return pd.DataFrame({
+        "station_id": a.index.to_numpy(),
+        "arr_pred": pred,
+        "arr_median": poisson.ppf(0.5, np.clip(pred, 1e-9, None)),
+        "arr_lag_1h": a["lag_1h"].to_numpy(),
+        "arr_lag_168h": a["lag_168h"].to_numpy(),
+    })
 
 
 def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
@@ -186,7 +226,7 @@ def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
 
 def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         model_path: Path = MODEL_PATH, weather: dict | None = None,
-        hourly: pd.DataFrame | None = None) -> dict:
+        hourly: pd.DataFrame | None = None, arrivals_model_path: Path | None = ARRIVALS_MODEL_PATH) -> dict:
     t0 = time.time()
     now_utc = pd.Timestamp.now(tz="UTC")
     target = target if target is not None else current_hour_local(now_utc)
@@ -207,6 +247,11 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
     out["hour_ts"] = target
     out["gbm_pred"] = pred
     out["gbm_median"] = poisson.ppf(0.5, np.clip(pred, 1e-9, None))
+    arr_total = None
+    if arrivals_model_path is not None and Path(arrivals_model_path).exists() and "arrivals" in hourly.columns:
+        arr = arrivals_forecast(hourly, target, feats, {**cal, **wx}, Path(arrivals_model_path))
+        out = out.merge(arr, on="station_id", how="left")
+        arr_total = float(arr["arr_pred"].sum())
     fdir = forecast_dir(live_dir)
     (fdir / "history" / f"date={target:%Y-%m-%d}").mkdir(parents=True, exist_ok=True)
     out.to_parquet(fdir / "history" / f"date={target:%Y-%m-%d}" / f"hour={target:%H}.parquet", index=False)
@@ -221,6 +266,8 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         "model": model_path.name,
         "stations": int(len(out)),
         "predicted_total": float(pred.sum()),
+        "predicted_arrivals_total": arr_total,
+        "arrivals_model": Path(arrivals_model_path).name if arr_total is not None else None,
         "weather": wx,
         "calendar": cal,
         "history": {
@@ -241,6 +288,7 @@ def main() -> None:
     ap.add_argument("--live-dir", type=Path, default=dep.LIVE_DIR)
     ap.add_argument("--hour", help="local hour to forecast, e.g. 2026-11-30T17:00 (default: now)")
     ap.add_argument("--model", type=Path, default=MODEL_PATH)
+    ap.add_argument("--arrivals-model", type=Path, default=ARRIVALS_MODEL_PATH)
     ap.add_argument("--backfill", help="forecast every hour from this local hour up to now")
     a = ap.parse_args()
     if a.backfill:
@@ -248,12 +296,12 @@ def main() -> None:
         hourly = update_hourly(a.live_dir, pd.Timestamp.now(tz="UTC"))
         now = current_hour_local(pd.Timestamp.now(tz="UTC"))
         for h in pd.date_range(pd.Timestamp(a.backfill).floor("h"), now, freq="h"):
-            s = run(a.live_dir, h, a.model, hourly=hourly)
+            s = run(a.live_dir, h, a.model, hourly=hourly, arrivals_model_path=a.arrivals_model)
             print(h, round(s["predicted_total"]))
         return
     target = pd.Timestamp(a.hour).floor("h") if a.hour else None
-    s = run(a.live_dir, target, a.model)
-    print(json.dumps({k: s[k] for k in ("hour_ts", "stations", "predicted_total", "history",
+    s = run(a.live_dir, target, a.model, arrivals_model_path=a.arrivals_model)
+    print(json.dumps({k: s[k] for k in ("hour_ts", "stations", "predicted_total", "predicted_arrivals_total", "history",
                                          "recent_score", "seconds")}, indent=2))
 
 

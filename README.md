@@ -112,6 +112,11 @@ estimate) is kept for the last 24 hours. The map opens in **Live** mode: forecas
 on stations with no bikes or no docks, bikes right now per station and a freshness badge.
 Method, sanity check and warm-up: [`reports/v2026/phase_d/LIVE.md`](reports/v2026/phase_d/LIVE.md).
 
+**Arrivals** (bikes docking) are modelled the same way: test MAE 0.924 vs 1.007 for the 4-week
+average (−8.3%), totals within 0.3% ([`ARRIVALS.md`](reports/v2026/phase_d/arrivals/ARRIVALS.md)).
+Departures and arrivals together give each station's net flow, the basis for the next step: the
+chance that a station runs out of bikes or docks within the hour.
+
 ## Reproduce the v2026 pipeline
 
 Trip ZIPs from the City of Toronto Open Data

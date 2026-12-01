@@ -4,6 +4,7 @@ The poller saves every station's bike and dock counts about once a minute. Trips
 are only published by the City months later, so the live forecast has to infer departures:
 
     departures in a minute = max(0, min(bikes lost, docks freed)), capped at MINUTE_CAP
+    arrivals in a minute   = max(0, min(bikes gained, docks filled)), capped the same way
 
 * Requiring a freed dock for every lost bike ignores a bike that breaks (it leaves the
   available count but keeps its dock).
@@ -110,31 +111,38 @@ def minute_departures(snaps: pd.DataFrame) -> pd.DataFrame:
     s = snaps.sort_values(["station_id", "ts"])
     same = s["station_id"].eq(s["station_id"].shift())
     gap = (s["ts"] - s["ts"].shift()).dt.total_seconds() / 60.0
-    lost = (s["bikes"].shift() - s["bikes"]).clip(lower=0)
-    freed = (s["docks"] - s["docks"].shift()).clip(lower=0)
-    dep = np.minimum(lost, freed).clip(upper=MINUTE_CAP)
+    d_bikes = s["bikes"] - s["bikes"].shift()
+    d_docks = s["docks"] - s["docks"].shift()
+    dep = np.minimum((-d_bikes).clip(lower=0), d_docks.clip(lower=0)).clip(upper=MINUTE_CAP)
+    # arrivals mirror departures: a bike appears and a dock fills (a repaired bike coming back
+    # into service frees no dock, so it is not counted)
+    arr = np.minimum(d_bikes.clip(lower=0), (-d_docks).clip(lower=0)).clip(upper=MINUTE_CAP)
     ok = same & gap.gt(0) & gap.le(MAX_PAIR_GAP_MIN)
     out = pd.DataFrame({
         "station_id": s["station_id"],
         "ts": s["ts"],
         "gap_min": gap,
         "departures": dep,
+        "arrivals": arr,
         "renting": s["renting"] & s["renting"].shift(fill_value=False),
     })[ok.to_numpy()].reset_index(drop=True)
-    out["truck"] = _truck_runs(out)
+    out["truck"] = _truck_runs(out, "departures")
     out.loc[out["truck"], "departures"] = 0.0
+    # a truck unloading looks like a long run of arrivals; same rule
+    out["truck_in"] = _truck_runs(out, "arrivals")
+    out.loc[out["truck_in"], "arrivals"] = 0.0
     return out
 
 
-def _truck_runs(m: pd.DataFrame) -> pd.Series:
-    """True for minutes inside a long unbroken run of losses at one station (a rebalancing truck)."""
-    losing = m["departures"].gt(0).to_numpy()
+def _truck_runs(m: pd.DataFrame, col: str = "departures") -> pd.Series:
+    """True for minutes inside a long unbroken one-way run at one station (a rebalancing truck)."""
+    losing = m[col].gt(0).to_numpy()
     station = m["station_id"].to_numpy()
     contiguous = np.r_[False, (station[1:] == station[:-1]) & (m["gap_min"].to_numpy()[1:] <= 1.5)]
     # a new run starts wherever the previous minute was not a losing minute of the same station
     starts = losing & ~(np.r_[False, losing[:-1]] & contiguous)
     run_id = np.where(losing, np.cumsum(starts), 0)
-    runs = pd.DataFrame({"run": run_id, "dep": m["departures"].to_numpy()})[losing]
+    runs = pd.DataFrame({"run": run_id, "dep": m[col].to_numpy()})[losing]
     g = runs.groupby("run")["dep"].agg(["size", "sum"])
     trucks = g.index[(g["size"] >= TRUCK_RUN_MIN) & (g["sum"] >= TRUCK_RUN_BIKES)]
     return pd.Series(np.isin(run_id, trucks) & losing, index=m.index)
@@ -142,25 +150,28 @@ def _truck_runs(m: pd.DataFrame) -> pd.Series:
 
 def hourly_departures(snaps: pd.DataFrame) -> pd.DataFrame:
     """Hourly estimate per station: station_id (int), hour_ts (local, naive), departures,
-    minutes_seen, in_service, complete.
+    arrivals, minutes_seen, in_service, complete.
 
-    `departures` is NaN where the hour was not covered well enough or the station was out of service.
+    `departures` / `arrivals` are NaN where the hour was not covered well enough or the station
+    was out of service.
     """
     if snaps.empty:
-        return pd.DataFrame(columns=["station_id", "hour_ts", "departures", "minutes_seen",
+        return pd.DataFrame(columns=["station_id", "hour_ts", "departures", "arrivals", "minutes_seen",
                                      "in_service", "complete"])
     m = minute_departures(snaps)
     local = m["ts"].dt.tz_convert(LOCAL_TZ)
     m = m.assign(hour_ts=local.dt.floor("h").dt.tz_localize(None),
                  seen=np.minimum(m["gap_min"], 1.0))
     g = m.groupby(["station_id", "hour_ts"], sort=False)
-    h = g.agg(departures=("departures", "sum"), minutes_seen=("seen", "sum"),
-              renting_share=("renting", "mean")).reset_index()
+    h = g.agg(departures=("departures", "sum"), arrivals=("arrivals", "sum"),
+              minutes_seen=("seen", "sum"), renting_share=("renting", "mean")).reset_index()
     h["station_id"] = h["station_id"].astype(int)
     h["in_service"] = h["renting_share"] >= 0.5
     h["complete"] = h["minutes_seen"] >= MIN_COVERAGE * 60
     usable = h["in_service"] & h["complete"]
-    h["departures"] = np.where(usable, h["departures"] * 60.0 / h["minutes_seen"].clip(lower=1), np.nan)
+    scale = 60.0 / h["minutes_seen"].clip(lower=1)
+    h["departures"] = np.where(usable, h["departures"] * scale, np.nan)
+    h["arrivals"] = np.where(usable, h["arrivals"] * scale, np.nan)
     return h.drop(columns="renting_share").sort_values(["station_id", "hour_ts"], ignore_index=True)
 
 

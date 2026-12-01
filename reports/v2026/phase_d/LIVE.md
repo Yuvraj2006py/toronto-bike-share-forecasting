@@ -37,6 +37,16 @@ shape matches: 8 AM peak 1,876 vs 1,561, 5 PM peak 2,038 vs 1,972, night hours w
 Nov–Dec 2026 trips, compare station-hour estimates against real departures and tune the cap and
 truck rule.
 
+## Arrivals
+
+Arrivals are estimated the same way as departures, mirrored: a bike appears and a dock fills,
+capped at 3 a minute, with the truck rule applied to unloading runs. Nov 30: 18,074 arrivals vs
+18,714 departures (every ride ends somewhere, so the near-match checks the estimator). The job
+also forecasts arrivals with `models/v2026/gbm_arrivals_poisson.joblib` (test MAE 0.924, −8.3% vs
+the 4-week average; `reports/v2026/phase_d/arrivals/ARRIVALS.md`). Live, Dec 1 (last 24 h):
+MAE 0.54 per station-hour for arrivals and 0.55 for departures; both read about 28% low in
+total during the warm-up.
+
 ## The forecast
 
 - Model: `models/v2026/gbm_full_poisson.joblib` (500 trees, lr 0.05, 63 leaves; trained through

@@ -42,6 +42,17 @@ def test_a_steady_truck_run_is_not_counted_but_riders_are():
     assert m["departures"].sum() == 2
 
 
+def test_arrivals_mirror_departures_and_truck_drop_offs_are_ignored():
+    # a rider docks (bike +1, dock -1); a repaired bike returns to service (bike +1, docks same);
+    # then a truck unloads 10 minutes straight
+    bikes = [5, 6, 7] + [7 + 2 * i for i in range(1, 11)]
+    docks = [20, 19, 19] + [19 - 2 * i for i in range(1, 11)]
+    m = dep.minute_departures(_snaps("7000", bikes, docks))
+    assert m["arrivals"].iloc[:2].tolist() == [1, 0]
+    assert m["truck_in"].sum() == 10 and m["arrivals"].sum() == 1
+    assert m["departures"].sum() == 0
+
+
 def test_hourly_estimate_scales_for_missing_minutes_and_drops_thin_hours():
     # 13:00 UTC = 08:00 Toronto. 50 pairs seen, one departure per minute pair on even minutes.
     bikes = [100 - (i + 1) // 2 for i in range(51)]
@@ -113,22 +124,38 @@ def tiny_model(tmp_path):
     return path
 
 
-def test_forecast_job_writes_latest_and_history(live_dir, tiny_model):
+@pytest.fixture()
+def tiny_arrivals_model(tmp_path):
+    feats = GBM_FEATURES + ["dep_lag_1h", "city_dep_lag_1h"]
+    rng = np.random.default_rng(2)
+    X = pd.DataFrame(rng.random((400, len(feats))), columns=feats)
+    model = HistGradientBoostingRegressor(loss="poisson", max_iter=10).fit(X, rng.poisson(1.0, 400))
+    path = tmp_path / "arrivals.joblib"
+    joblib.dump(model, path)
+    return path
+
+
+def test_forecast_job_writes_latest_and_history(live_dir, tiny_model, tiny_arrivals_model):
     target = pd.Timestamp("2026-11-30 14:00")
     wx = {"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}
-    s = fc.run(live_dir, target, tiny_model, weather=wx)
+    s = fc.run(live_dir, target, tiny_model, weather=wx, arrivals_model_path=tiny_arrivals_model)
+    latest = pd.read_parquet(live_dir / "forecast" / "latest.parquet")
+    assert {"arr_pred", "arr_median"} <= set(latest.columns) and latest["arr_pred"].notna().all()
+    assert s["predicted_arrivals_total"] == pytest.approx(latest["arr_pred"].sum())
     assert s["stations"] == 2 and s["hour_ts"] == "2026-11-30T14:00:00"
     assert (live_dir / "forecast" / "latest.parquet").exists()
     assert (live_dir / "forecast" / "history" / "date=2026-11-30" / "hour=14.parquet").exists()
     assert s["history"]["full"] is False  # one day of history: no lag_168h yet
-    fc.run(live_dir, target + pd.Timedelta(hours=1), tiny_model, weather=wx)
-    s2 = fc.run(live_dir, target + pd.Timedelta(hours=2), tiny_model, weather=wx)
+    fc.run(live_dir, target + pd.Timedelta(hours=1), tiny_model, weather=wx, arrivals_model_path=tiny_arrivals_model)
+    s2 = fc.run(live_dir, target + pd.Timedelta(hours=2), tiny_model, weather=wx,
+                arrivals_model_path=tiny_arrivals_model)
     assert s2["recent_score"]["hours"] >= 1  # 14:00 and 15:00 are now scored against estimates
+    assert s2["recent_score"]["arrivals"]["hours"] >= 1
 
 
 def test_live_endpoints(live_dir, tiny_model):
     fc.run(live_dir, pd.Timestamp("2026-11-30 14:00"), tiny_model,
-           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0})
+           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}, arrivals_model_path=None)
     clock = lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)  # 14:30 Toronto  # noqa: E731
     app = create_app(data_dir=live_dir / "no_replay", clock=clock, live_dir=live_dir)
     with TestClient(app) as client:

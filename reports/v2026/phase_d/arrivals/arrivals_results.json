@@ -1,0 +1,169 @@
+{
+  "counts": {
+    "spine_rows": 22219177,
+    "arrivals_on_spine": 21520199,
+    "trips_with_end": 21521715,
+    "departures_on_spine": 21534544
+  },
+  "rows": {
+    "train": 17076554,
+    "val": 1493206,
+    "test": 1511069
+  },
+  "split": {
+    "train_end_exclusive": "2026-06-01",
+    "val": [
+      "2026-06-01",
+      "2026-07-31"
+    ],
+    "test": [
+      "2026-08-01",
+      "2026-09-30"
+    ]
+  },
+  "params": {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 63,
+    "loss": "poisson"
+  },
+  "tuning": {
+    "A_arrival_history": {
+      "features": [
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "is_weekend",
+        "is_holiday",
+        "lag_1h",
+        "lag_24h",
+        "lag_168h",
+        "roll_mean_24h",
+        "roll_std_24h",
+        "roll_mean_168h",
+        "roll_std_168h",
+        "temp_c",
+        "precip_mm",
+        "wind_speed_kmh"
+      ],
+      "best_trees": 700,
+      "val_mae": 0.9413236894676091,
+      "seconds": 219
+    },
+    "B_plus_departures": {
+      "features": [
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "is_weekend",
+        "is_holiday",
+        "lag_1h",
+        "lag_24h",
+        "lag_168h",
+        "roll_mean_24h",
+        "roll_std_24h",
+        "roll_mean_168h",
+        "roll_std_168h",
+        "temp_c",
+        "precip_mm",
+        "wind_speed_kmh",
+        "dep_lag_1h",
+        "city_dep_lag_1h"
+      ],
+      "best_trees": 700,
+      "val_mae": 0.9471708868258174,
+      "seconds": 211
+    }
+  },
+  "chosen": "A_arrival_history",
+  "features": [
+    "hour_of_day",
+    "day_of_week",
+    "month",
+    "is_weekend",
+    "is_holiday",
+    "lag_1h",
+    "lag_24h",
+    "lag_168h",
+    "roll_mean_24h",
+    "roll_std_24h",
+    "roll_mean_168h",
+    "roll_std_168h",
+    "temp_c",
+    "precip_mm",
+    "wind_speed_kmh"
+  ],
+  "trees": 700,
+  "refit_rows": 18569760,
+  "refit_note": "full train+val",
+  "test": {
+    "rows": 1511069,
+    "mean_arrivals": 1.62210726313623,
+    "gbm": {
+      "n": 1511069,
+      "mae": 0.9238543801494885,
+      "rmse": 1.96928103973765,
+      "poisson_deviance": 1.1036644598276508,
+      "mean_y": 1.62210726313623,
+      "mean_pred": 1.6177431233094843,
+      "pred_floor": 1e-06,
+      "frac_pred_at_or_below_floor": 0.0,
+      "n_pred_at_or_below_floor": 0
+    },
+    "station_how_4w": {
+      "n": 1511069,
+      "mae": 1.006978558450839,
+      "rmse": 2.3316345212487777,
+      "poisson_deviance": 2.2240202391827992,
+      "mean_y": 1.62210726313623,
+      "mean_pred": 1.6422483575230096,
+      "pred_floor": 1e-06,
+      "frac_pred_at_or_below_floor": 0.36665499722381967,
+      "n_pred_at_or_below_floor": 554041
+    },
+    "weekly_naive": {
+      "n": 1511069,
+      "mae": 1.192593455361734,
+      "rmse": 2.9110397463257587,
+      "poisson_deviance": 6.785904691408384,
+      "mean_y": 1.62210726313623,
+      "mean_pred": 1.644811057602267,
+      "pred_floor": 1e-06,
+      "frac_pred_at_or_below_floor": 0.5830309535831918,
+      "n_pred_at_or_below_floor": 881000
+    },
+    "totals": {
+      "actual": 2451116.0,
+      "gbm": 2444521.483596139,
+      "how_4w": 2481550.5833539367,
+      "gbm_bias_pct": -0.2690413837558434
+    },
+    "gbm_vs_how4w_mae_pct": -8.254811148037836,
+    "mae_diff_ci95": [
+      -0.1099950626079263,
+      -0.06037977971452509
+    ],
+    "by_tier": {
+      "quiet": {
+        "gbm_mae": 0.13022841390220405,
+        "how4w_mae": 0.12197698059937091,
+        "mean_arrivals": 0.07030770208170094
+      },
+      "low": {
+        "gbm_mae": 0.49043144768771524,
+        "how4w_mae": 0.5030671463339316,
+        "mean_arrivals": 0.42927783527941826
+      },
+      "mid": {
+        "gbm_mae": 1.0659095058696209,
+        "how4w_mae": 1.1422898682605147,
+        "mean_arrivals": 1.561965444308264
+      },
+      "busy": {
+        "gbm_mae": 2.008850253972965,
+        "how4w_mae": 2.2605825813276104,
+        "mean_arrivals": 4.4268821786974515
+      }
+    }
+  },
+  "seconds": 1425
+}

@@ -26,7 +26,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force "$stage\src\live", "$stage\models\v2026", "$stage\systemd" | Out-Null
 Copy-Item "$repo\src\__init__.py" "$stage\src\"
 foreach ($f in "__init__.py", "departures.py", "forecast.py") { Copy-Item "$repo\src\live\$f" "$stage\src\live\" }
-Copy-Item "$repo\models\v2026\gbm_full_poisson.joblib" "$stage\models\v2026\"
+Copy-Item "$repo\models\v2026\gbm_full_poisson.joblib", "$repo\models\v2026\gbm_arrivals_poisson.joblib" "$stage\models\v2026\"
 Copy-Item "$repo\live_poller\requirements-forecast.txt" "$stage\"
 Copy-Item "$repo\live_poller\systemd\bike-share-forecast.*" "$stage\systemd\"
 

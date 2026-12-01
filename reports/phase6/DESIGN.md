@@ -35,6 +35,28 @@ a scrolling marketing page.
 >   Perf on the production build: transfer 484 KiB PASS; JS parsed 1.3 MiB FAIL (MapLibre's
 >   WebGL engine); "broken requests" only because the static check runs without the API.
 
+> **Rider views (2026-12-01).** The app now opens on **Get a bike**; **Drop off** and **Explore the
+> city** (the 3D view above) are tabs in a top bar. Use cases: `reports/v2026/phase_d/RIDER_USE_CASES.md`.
+>
+> - **The one bold thing:** the answer as a sentence, set large ("Walk 2 min to Temperance St
+>   Station."), not a stat tile. The map stays quiet: flat positron, no 3D, walking rings at 5 and
+>   10 minutes, the person as an ink dot, the best bet ringed.
+> - **Colour:** a chance scale of its own, apart from the demand greens: sure `#1f6b3a`, likely
+>   `#6aa47e`, risky `#c27c12`, unlikely `#c8442a`, closed or unknown `#b9b9b9`
+>   (`CHANCE_COLORS`). The percentage is always printed, never colour alone; near-certain is
+>   "99%+", never "100%".
+> - **Layout:** desktop like a maps app (full map, 408px panel on the left); phone: the map above,
+>   the answer and list in a sheet that scrolls as one. Tabs are 44px tall.
+> - **Motion:** the rider panel is the hero (`data-enter`); its h1 rises whole
+>   (`data-enter-whole`) because React rewrites the sentence when data lands.
+> - **Gate** (new build, `--primary "Use my location"`): `GATE: OPEN 5` after three rounds.
+>   Fixed: credit wall (one short credit line), off-grid badge. Open: `section-height` and four
+>   `container-edges` (64–120px page margins, `.wrap` sections, `#root` outside header/main/footer):
+>   marketing-page structure that a full-screen map app with a floating panel doesn't have.
+>   Waivers (5): `map-link`, `moment-none`, `container` (page), `container-edges` `#root`,
+>   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
+>   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
+
 ## 1. References (Firecrawl, 1440×900, captured 2026-11-19)
 
 | Reference | Capture | What we take | What we avoid |

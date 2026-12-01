@@ -177,6 +177,11 @@ def test_live_endpoints(live_dir, tiny_model, tiny_arrivals_model):
         assert st["flow"]["net"] == pytest.approx(st["flow"]["arrivals"] - st["flow"]["departures"], abs=0.02)
         assert "p_bike_30" in props[7000] and body["flow"]["arrivals_total"] is not None
         assert client.get("/api/live/station/9999").status_code == 404
+        out = client.get("/api/live/outlook").json()
+        assert out["step_min"] == 5 and out["steps"] == 12
+        st0 = {s["id"]: s for s in out["stations"]}[7000]
+        assert len(st0["p_bike"]) == 12 and all(0 <= v <= 1 for v in st0["p_dock"])
+        assert st0["ebikes"] == 0 and st0["bikes"] + st0["docks"] == 47
 
 
 def test_live_without_poller_data_is_503(tmp_path):

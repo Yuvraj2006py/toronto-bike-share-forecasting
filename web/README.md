@@ -5,7 +5,13 @@ departures. Click a station for the expected departures (GBM mean), the most lik
 median), the 4-week-average baseline, last week's count, what the model looked at, a 24-hour sparkline and
 the station's track record over the window.
 
-> Opens in **Live** mode: this hour's forecast from the GBFS poller (`/api/live`), refreshed every
+> Opens on **Get a bike**: share your location (it stays on the device) or tap the map, and it
+> names the nearest station that will still have a bike when you walk there, with the chance at
+> your walking time. **Drop off** finds a dock near where you're going with the chance of space at
+> your arrival, plus a backup. Pins and an e-bike filter. `?at=lat,lon&to=lat,lon` opens a trip.
+> **Explore the city** is the 3D view below.
+>
+> Explore opens in **Live** mode: this hour's forecast from the GBFS poller (`/api/live`), refreshed every
 > minute, with bikes and docks right now and rings on empty or full stations. **Replay** shows the
 > v2026 model on the Aug–Sep 2026 test window, mapped onto your current America/Toronto weekday and
 > hour, with the "Play the day" time-lapse. Without poller data the app falls back to the replay. Pointing the API at
@@ -37,7 +43,8 @@ Point the proxy elsewhere with `VITE_API_PROXY=http://host:port npm run dev`.
 
 ```text
 src/api/         API client for /api/health, /api/meta, /api/map, /api/day, /api/station/{id},
-                 /api/live, /api/live/day, /api/live/station/{id}
+                 /api/live, /api/live/day, /api/live/station/{id}, /api/live/outlook
+src/components/rider/  Get a bike / Drop off (RiderMap, RiderPanel); src/lib/rider.ts the logic
 src/components/  map, time bar, station panel
 src/state/       app state
 src/lib/         helpers

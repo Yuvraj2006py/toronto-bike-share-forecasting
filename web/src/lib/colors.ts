@@ -74,3 +74,13 @@ export function circleRadiusExpression(scaleMax: number): ExpressionSpecificatio
 /** Live stock rings: a station with no bikes, or no free docks (kept apart from the green demand ramp). */
 export const STOCK_EMPTY = '#c8442a'
 export const STOCK_FULL = '#2f5bd3'
+
+/** Rider view: chance of a bike (or a dock) when you get there. Kept apart from the demand
+ *  greens; the percentage is always printed beside it, so colour is never the only cue. */
+export const CHANCE_COLORS = {
+  sure: '#1f6b3a',
+  likely: '#6aa47e',
+  risky: '#c27c12',
+  unlikely: '#c8442a',
+  none: '#b9b9b9',
+} as const

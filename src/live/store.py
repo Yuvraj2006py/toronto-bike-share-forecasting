@@ -24,8 +24,10 @@ import pandas as pd
 
 from src.app_data import build_hour_context
 from src.live import departures as dep
-from src.live.availability import HORIZONS_MIN, outlook_table
+from src.live.availability import GRID_STEP_MIN, GRID_STEPS, HORIZONS_MIN, outlook_grid, outlook_table
 
+# GBFS vehicle types with propulsion electric_assist in Toronto's feed (ICONIC is the classic bike)
+EBIKE_COLS = ["vehicle_EFIT", "vehicle_ASTRO", "vehicle_BOOST"]
 STALE_AFTER_SEC = 10 * 60  # the poller writes every minute; ten quiet minutes is a problem
 SERIES_HOURS = 24
 
@@ -107,12 +109,17 @@ class LiveStore:
 
     def status_now(self) -> tuple[pd.DataFrame, pd.Timestamp]:
         def read(p: Path) -> tuple[pd.DataFrame, pd.Timestamp]:
-            raw = pd.read_parquet(p, columns=dep.RAW_COLS)
+            import pyarrow.parquet as pq
+
+            names = set(pq.ParquetFile(p).schema_arrow.names)
+            ebike_cols = [c for c in EBIKE_COLS if c in names]
+            raw = pd.read_parquet(p, columns=dep.RAW_COLS + ebike_cols)
             raw = raw[raw["station_id"].astype(str).str.fullmatch(r"\d+")]
             out = pd.DataFrame({
                 "bikes": raw["num_vehicles_available"].astype(int).to_numpy(),
                 "docks": raw["num_docks_available"].astype(int).to_numpy(),
                 "renting": (raw["is_renting"] & raw["is_installed"]).astype(bool).to_numpy(),
+                "ebikes": raw[ebike_cols].fillna(0).astype(int).sum(axis=1).to_numpy() if ebike_cols else 0,
             }, index=raw["station_id"].astype(int).to_numpy())
             ts = pd.to_datetime(raw["poll_ts_utc"].iloc[0], utc=True, format="ISO8601")
             return out, ts
@@ -354,6 +361,41 @@ class LiveStore:
             "availability": self._station_availability(station_id),
             "live": self.live_block(),
         }
+
+    def outlook_payload(self) -> dict[str, Any]:
+        """Every station: where it is, what it holds now, and the chance of a bike / a free dock at
+        5, 10, ... 60 minutes. The rider app reads these at the person's own walking time, on the phone,
+        so their location never reaches the server. Cached until a new poll or forecast lands."""
+        info = self.stations()
+        status, _ = self.status_now()
+        fc, summary = self.forecast()
+        keys = tuple(self._cache[k].key for k in ("info", "status", "fc") if k in self._cache)
+        hit = self._cache.get("outlook")
+        if hit is None or hit.key != keys:
+            have_rates = fc is not None and "arr_pred" in fc.columns
+            rows = []
+            for sid, geo in info.iterrows():
+                if sid not in status.index:
+                    continue
+                s = status.loc[sid]
+                row: dict[str, Any] = {
+                    "id": int(sid), "name": str(geo["name"]),
+                    "lat": round(float(geo["lat"]), 6), "lon": round(float(geo["lon"]), 6),
+                    "bikes": int(s["bikes"]), "ebikes": int(s["ebikes"]), "docks": int(s["docks"]),
+                    "renting": bool(s["renting"]), "p_bike": None, "p_dock": None, "trend": None,
+                }
+                if have_rates and sid in fc.index and bool(s["renting"]):
+                    d, a = fc.at[sid, "gbm_pred"], fc.at[sid, "arr_pred"]
+                    if not (pd.isna(d) or pd.isna(a)):
+                        pb, pdk = outlook_grid(int(s["bikes"]), int(s["docks"]), float(d), float(a))
+                        row["p_bike"] = [round(v, 3) for v in pb]
+                        row["p_dock"] = [round(v, 3) for v in pdk]
+                        row["trend"] = round(float(a) - float(d), 2)  # bikes per hour: + filling, - emptying
+                rows.append(row)
+            hit = _Cached(keys, {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS,
+                                 "forecast_hour": summary.get("hour_ts"), "stations": rows})
+            self._cache["outlook"] = hit
+        return {**hit.value, "live": self.live_block()}
 
     def _station_availability(self, station_id: int) -> list[dict[str, Any]] | None:
         av = self.availability()

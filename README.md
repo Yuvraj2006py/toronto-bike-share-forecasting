@@ -119,6 +119,11 @@ Departures and arrivals together give each station's net flow, and with the bike
 19–26% on the poller's history
 ([`AVAILABILITY_CHECK.md`](reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md)).
 
+The web app opens on **Get a bike**: from your location (kept on the phone) it names the nearest
+station that should still have a bike when you walk there, judged at your own walking time; **Drop
+off** finds a dock with space at your arrival, plus a backup
+([use cases](reports/v2026/phase_d/RIDER_USE_CASES.md)). The 3D city is under **Explore the city**.
+
 ## Reproduce the v2026 pipeline
 
 Trip ZIPs from the City of Toronto Open Data

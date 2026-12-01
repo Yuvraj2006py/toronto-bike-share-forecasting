@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from scipy.stats import poisson
 
-from src.live.availability import bike_distribution, generator, outlook_table, station_outlook
+from src.live.availability import bike_distribution, generator, outlook_grid, outlook_table, station_outlook
 
 
 def test_generator_rows_sum_to_zero_and_respect_bounds():
@@ -49,3 +49,11 @@ def test_outlook_table_skips_closed_stations_and_missing_rates():
     t = outlook_table(status, rates)
     assert list(t.index) == [1]
     assert {"p_bike_15", "p_dock_60", "expected_bikes_30"} <= set(t.columns)
+
+
+def test_grid_matches_the_horizon_outlook():
+    pb, pd_ = outlook_grid(11, 2, 9.0, 5.0)
+    o = station_outlook(11, 2, 9.0, 5.0)
+    assert len(pb) == 12
+    assert pb[2] == pytest.approx(o[15]["p_bike"]) and pb[11] == pytest.approx(o[60]["p_bike"])
+    assert pd_[5] == pytest.approx(o[30]["p_dock"])

@@ -1,11 +1,15 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ContextCard } from './components/ContextCard'
 import { Credits } from './components/Credits'
 import { ErrorScreen } from './components/ErrorScreen'
 import { MapView } from './components/MapView'
 import { BusiestList, StationPanel } from './components/SidePanel'
 import { TimeBar } from './components/TimeBar'
+import { TopBar } from './components/TopBar'
+import type { View } from './components/TopBar'
+import { RiderApp } from './components/rider/RiderApp'
 import { MapAppProvider, useMapApp } from './state/MapAppContext'
+import { RiderProvider } from './state/RiderContext'
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -67,7 +71,6 @@ function Shell() {
 
   return (
     <div className="app">
-      <a className="skip-link" href="#busiest-panel">Skip to the busiest stations list</a>
       <MapView />
       <div className="overlay">
         <ContextCard />
@@ -84,10 +87,44 @@ function Shell() {
   )
 }
 
+function readView(): View {
+  const v = new URLSearchParams(window.location.search).get('view')
+  return v === 'dropoff' || v === 'explore' ? v : 'near'
+}
+
+/** Riders first ("Get a bike", "Drop off"); the 3D city and its time-lapse under "Explore the city". */
 export default function App() {
+  const [view, setView] = useState<View>(readView)
+  const go = useCallback((next: View) => {
+    setView(next)
+    const url = new URL(window.location.href)
+    if (next === 'near') url.searchParams.delete('view')
+    else url.searchParams.set('view', next)
+    if (next !== 'explore') url.searchParams.delete('station')
+    window.history.replaceState(window.history.state, '', url)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.view = view
+  }, [view])
+
   return (
-    <MapAppProvider>
-      <Shell />
-    </MapAppProvider>
+    <div className="frame">
+      <a className="skip-link" href={view === 'explore' ? '#busiest-panel' : '#rider-panel'}>
+        {view === 'explore' ? 'Skip to the busiest stations list' : 'Skip to the station list'}
+      </a>
+      <TopBar view={view} onView={go} />
+      <div className="frame__view">
+        {view === 'explore' ? (
+          <MapAppProvider>
+            <Shell />
+          </MapAppProvider>
+        ) : (
+          <RiderProvider mode={view}>
+            <RiderApp />
+          </RiderProvider>
+        )}
+      </div>
+    </div>
   )
 }

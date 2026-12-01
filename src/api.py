@@ -16,6 +16,7 @@ from typing import Annotated, Any
 import pandas as pd
 from fastapi import APIRouter, FastAPI, HTTPException, Path as PathParam, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, ConfigDict
 
 from src.app_data import TORONTO, resolve_demo_hour, to_toronto_local
@@ -194,6 +195,21 @@ def live_map(request: Request) -> LiveMapResponse:
     return LiveMapResponse(**_live_call(_live(request).map_payload))
 
 
+class OutlookResponse(BaseModel):
+    step_min: int
+    steps: int
+    forecast_hour: str | None
+    stations: list[dict[str, Any]]
+    live: dict[str, Any]
+
+
+@live_router.get("/outlook")
+def live_outlook(request: Request) -> OutlookResponse:
+    """Every station's stock now and its chance of a bike / a free dock at 5, 10, ... 60 minutes.
+    The rider app combines these with the person's walking time on the device."""
+    return OutlookResponse(**_live_call(_live(request).outlook_payload))
+
+
 @live_router.get("/day")
 def live_day(request: Request) -> DayResponse:
     """Today so far: departures estimated from the poller and what the model expected, per hour."""
@@ -238,6 +254,8 @@ def create_app(data_dir: Path | None = None, clock: Clock = _default_clock,
         allow_methods=["GET"],
         allow_headers=["*"],
     )
+    # the station outlook is ~290 KB of JSON; compressed it is a fraction of that on a phone
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.include_router(router)
     app.include_router(live_router)
     return app

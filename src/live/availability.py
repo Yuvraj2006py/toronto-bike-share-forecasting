@@ -93,6 +93,32 @@ def station_outlook(bikes: int, docks: int, dep_rate: float, arr_rate: float,
     return out
 
 
+GRID_STEP_MIN = 5
+GRID_STEPS = 12  # 5, 10, ..., 60 minutes
+
+
+def outlook_grid(bikes: int, docks: int, dep_rate: float, arr_rate: float,
+                 step_min: int = GRID_STEP_MIN, steps: int = GRID_STEPS) -> tuple[list[float], list[float]]:
+    """Chance of a bike and of a free dock at step, 2*step, ... minutes (one expm, then products).
+
+    The rider app reads these at its own walking time (interpolating between grid points).
+    """
+    K = int(min(max(int(bikes) + int(docks), 0), MAX_K))
+    b = int(min(max(int(bikes), 0), K))
+    if K == 0:
+        return [0.0] * steps, [0.0] * steps
+    P = expm(generator(K, max(dep_rate, 0.0), max(arr_rate, 0.0)) * step_min / 60.0)
+    p = np.zeros(K + 1)
+    p[b] = 1.0
+    pb, pd_ = [], []
+    for _ in range(steps):
+        p = np.clip(p @ P, 0.0, None)
+        p /= p.sum()
+        pb.append(float(1.0 - p[0]))
+        pd_.append(float(1.0 - p[K]))
+    return pb, pd_
+
+
 def outlook_table(status: pd.DataFrame, rates: pd.DataFrame,
                   horizons: tuple[int, ...] = HORIZONS_MIN) -> pd.DataFrame:
     """Availability for every renting station.

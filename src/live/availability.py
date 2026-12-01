@@ -21,7 +21,6 @@ the odds come true on the poller's history.
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 from scipy.linalg import expm
 
 HORIZONS_MIN = (15, 30, 60)
@@ -117,25 +116,3 @@ def outlook_grid(bikes: int, docks: int, dep_rate: float, arr_rate: float,
         pb.append(float(1.0 - p[0]))
         pd_.append(float(1.0 - p[K]))
     return pb, pd_
-
-
-def outlook_table(status: pd.DataFrame, rates: pd.DataFrame,
-                  horizons: tuple[int, ...] = HORIZONS_MIN) -> pd.DataFrame:
-    """Availability for every renting station.
-
-    status: index station_id, columns bikes, docks, renting (the newest poll)
-    rates:  index station_id, columns dep_rate, arr_rate (expected per hour)
-    Returns one row per station with p_bike_<h>, p_dock_<h>, expected_bikes_<h>, bikes_p10_<h>, bikes_p90_<h>.
-    """
-    j = status.join(rates, how="inner")
-    j = j[j["renting"].astype(bool)]
-    rows = []
-    for sid, r in j.iterrows():
-        if pd.isna(r["dep_rate"]) or pd.isna(r["arr_rate"]) or pd.isna(r["bikes"]) or pd.isna(r["docks"]):
-            continue
-        out = {"station_id": sid}
-        for h, s in station_outlook(int(r["bikes"]), int(r["docks"]), float(r["dep_rate"]),
-                                    float(r["arr_rate"]), horizons).items():
-            out.update({f"{k}_{h}": v for k, v in s.items()})
-        rows.append(out)
-    return pd.DataFrame(rows).set_index("station_id") if rows else pd.DataFrame()

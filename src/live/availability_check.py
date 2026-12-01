@@ -50,7 +50,7 @@ def build_cases(live_dir: Path) -> pd.DataFrame:
         raise SystemExit("no forecast history: run python -m src.live.forecast --backfill first")
     fc = pd.concat([pd.read_parquet(f, columns=["station_id", "hour_ts", "gbm_pred", "arr_pred"])
                     for f in files if "arr_pred" in pd.read_parquet(f).columns], ignore_index=True)
-    hourly = pd.read_parquet(live_dir / "derived" / "hourly_departures.parquet")
+    hourly = pd.read_parquet(live_dir / "derived" / "hourly_flow.parquet")
     first = fc["hour_ts"].min().tz_localize(dep.LOCAL_TZ).tz_convert("UTC") - pd.Timedelta(minutes=5)
     states = minute_states(dep.read_snapshots(live_dir, since_utc=first))
     have = set(states.index)

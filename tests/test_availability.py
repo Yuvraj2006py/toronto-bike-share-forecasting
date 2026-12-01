@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
 from scipy.stats import poisson
 
-from src.live.availability import bike_distribution, generator, outlook_grid, outlook_table, station_outlook
+from src.live.availability import bike_distribution, generator, outlook_grid, station_outlook
 
 
 def test_generator_rows_sum_to_zero_and_respect_bounds():
@@ -40,15 +39,6 @@ def test_the_worked_example_from_planning():
     s = station_outlook(11, 2, 9.0, 5.0)[60]
     assert s["expected_bikes"] == pytest.approx(6.8, abs=0.1)
     assert s["p_bike"] > 0.95 and s["p_dock"] > 0.95
-
-
-def test_outlook_table_skips_closed_stations_and_missing_rates():
-    status = pd.DataFrame({"bikes": [5, 0, 3], "docks": [5, 10, 3], "renting": [True, True, False]},
-                          index=[1, 2, 3])
-    rates = pd.DataFrame({"dep_rate": [1.0, np.nan, 1.0], "arr_rate": [1.0, 1.0, 1.0]}, index=[1, 2, 3])
-    t = outlook_table(status, rates)
-    assert list(t.index) == [1]
-    assert {"p_bike_15", "p_dock_60", "expected_bikes_30"} <= set(t.columns)
 
 
 def test_grid_matches_the_horizon_outlook():

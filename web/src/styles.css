@@ -701,3 +701,4 @@ html[data-dragging] .rider-panel[data-mode="sheet"] { transition: none; }
   .rider-panel[data-mode="sheet"] { overflow: hidden; }
   .rider-panel[data-mode="sheet"] .rider-panel__scroll { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 }
+.rider-note { margin: var(--s-2) 0 0; font-size: var(--t-xs); color: var(--muted); }

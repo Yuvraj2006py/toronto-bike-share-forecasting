@@ -57,7 +57,7 @@ def _write_fixture(data_dir: Path) -> None:
                     "roll_mean_24h": 6.25,
                 }
             )
-    pd.DataFrame(rows).to_parquet(data_dir / "app_hourly_preds_2024_09.parquet", index=False)
+    pd.DataFrame(rows).to_parquet(data_dir / "app_hourly_preds.parquet", index=False)
     (data_dir / "app_meta.json").write_text(
         json.dumps({"stations_missing_geo": 1, "mae_check": {}}), encoding="utf-8"
     )
@@ -162,14 +162,13 @@ def test_meta_lists_hour_range_and_attribution(client: TestClient):
 
 
 def _write_v2026_fixture(data_dir: Path) -> None:
-    """Same layout, but the v2026 file name and columns (median + 4-week baseline, no Poisson)."""
+    """Same layout with the v2026 columns (median + 4-week baseline, no Poisson)."""
     _write_fixture(data_dir)
-    legacy = data_dir / "app_hourly_preds_2024_09.parquet"
-    df = pd.read_parquet(legacy).drop(columns=["poisson_pred"])
+    path = data_dir / "app_hourly_preds.parquet"
+    df = pd.read_parquet(path).drop(columns=["poisson_pred"])
     df["station_how_4w"] = 1.0
     df["gbm_median"] = np.floor(df["gbm_pred"])
-    df.to_parquet(data_dir / "app_hourly_preds.parquet", index=False)
-    legacy.unlink()
+    df.to_parquet(path, index=False)
     (data_dir / "app_meta.json").write_text(
         json.dumps({"stations_missing_geo": 1, "mae_check": {}, "model_version": "v2026",
                     "window_label": "Aug–Sep 2026", "weather_note": "day-before forecast"}),

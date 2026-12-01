@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -94,6 +96,15 @@ def information_rows(
     return rows
 
 
+def _write_parquet_atomic(df: pd.DataFrame, path: Path) -> None:
+    """Write to a hidden temp file, then rename it into place: a reader (the API reads the newest
+    poll every minute) sees the old file or the whole new one, never half of one. The temp name
+    doesn't match the readers' `poll_*.parquet` pattern."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
+
+
 def write_status_snapshot(data_dir: Path, rows: list[dict[str, Any]], poll_ts_utc: datetime) -> Path:
     if not rows:
         raise ValueError("refusing to write empty station_status snapshot")
@@ -102,7 +113,7 @@ def write_status_snapshot(data_dir: Path, rows: list[dict[str, Any]], poll_ts_ut
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = poll_ts_utc.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = out_dir / f"poll_{stamp}.parquet"
-    pd.DataFrame(rows).to_parquet(path, index=False)
+    _write_parquet_atomic(pd.DataFrame(rows), path)
     return path
 
 
@@ -116,7 +127,7 @@ def write_information_snapshot(
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = poll_ts_utc.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = out_dir / f"station_information_{stamp}.parquet"
-    pd.DataFrame(rows).to_parquet(path, index=False)
+    _write_parquet_atomic(pd.DataFrame(rows), path)
     return path
 
 

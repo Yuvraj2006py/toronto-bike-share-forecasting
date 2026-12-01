@@ -24,7 +24,6 @@ from src.fair_eval import (
     weekly_naive_predict,
 )
 from src.modeling import PRED_FLOOR, TARGET, regression_metrics
-from src.phase4_fair_backtest import fold_has_aug_tuning_bias, split_fold
 
 
 def _hourly_station(
@@ -201,32 +200,3 @@ def test_regression_metrics_uses_shared_pred_floor():
     assert m["n_pred_at_or_below_floor"] == 2
     assert m["frac_pred_at_or_below_floor"] == pytest.approx(1.0)
     assert np.isfinite(m["poisson_deviance"])
-
-
-def test_split_fold_keeps_ranges_and_no_test_rows_in_train():
-    hours = pd.date_range("2024-03-01", "2024-06-15", freq="h")
-    df = pd.DataFrame(
-        {
-            "start_station_id": np.repeat([1, 2], len(hours)),
-            "hour_ts": np.tile(hours, 2),
-            TARGET: np.arange(len(hours) * 2),
-        }
-    )
-    train, test = split_fold(df, pd.Timestamp("2024-05-01"), pd.Timestamp("2024-06-01"))
-    assert train["hour_ts"].max() < pd.Timestamp("2024-05-01")
-    assert test["hour_ts"].min() >= pd.Timestamp("2024-05-01")
-    assert test["hour_ts"].max() < pd.Timestamp("2024-06-01")
-    overlap = train.merge(
-        test[["start_station_id", "hour_ts"]],
-        on=["start_station_id", "hour_ts"],
-        how="inner",
-    )
-    assert overlap.empty
-    with pytest.raises(ValueError, match="empty fold"):
-        split_fold(df, pd.Timestamp("2025-01-01"), pd.Timestamp("2025-02-01"))
-
-
-def test_aug_tuning_bias_flags():
-    assert fold_has_aug_tuning_bias("may")
-    assert fold_has_aug_tuning_bias("aug")
-    assert not fold_has_aug_tuning_bias("sep")

@@ -15,8 +15,8 @@ plus a live inventory collector.
 |---|---|---|
 | **v2026 pipeline** — trips 2024-01 → 2026-09, models, 8-window backtest | done, current | `src/v2026/`, `sql/v2026/`, `reports/v2026/` |
 | **Live GBFS poller** — every station's bikes/docks each minute, nightly clean + backup, alerts | running 24/7 on Azure | `live_poller/` |
-| **2024 POC (v1)** — Jan–Sep 2024, first models | superseded; still powers the demo | `src/phase*.py`, `sql/`, `reports/phase4*/`, `reports/phase5/` |
-| **Map + API** | works locally, serves **v2026** (Aug–Sep 2026 replay); lab still POC | `web/`, `src/api.py`, `src/v2026/app_prep.py`, `app/` |
+| **2024 POC (v1)** — Jan–Sep 2024, first models | superseded; code removed 2026-12-01 (git tag `poc-2024`) | `reports/phase4*/`, `reports/phase5/` |
+| **Web app + API** | rider views (Get a bike, Drop off) on the live forecast; Explore 3D replay of Aug–Sep 2026 | `web/`, `src/api.py`, `src/live/`, `src/v2026/app_prep.py` |
 
 ---
 
@@ -143,7 +143,6 @@ and a single test month; superseded by 4.2. Its 5-fold 2024 backtest is in `repo
 |---|---|---|
 | FastAPI `src/api.py` | serves precomputed **v2026** predictions (`data/processed/v2026/app/`, built by `src/v2026/app_prep.py`): mean, median, 4-week baseline, per-station track record | manual start |
 | Map `web/` | MapLibre map over the API (weekday/hour replay of Aug–Sep 2026) | manual start |
-| Lab `app/streamlit_lab.py` | POC metrics, SHAP, station explorer | manual start |
 | Trip pipeline `src/v2026/` | ingest → features → models → backtest | **manual** (trip files publish monthly) |
 | Live poller (Azure VM) | 60 s polls; nightly compact/clean/QA/backup at 00:20 UTC; heartbeat every 10 min | **yes** (systemd) |
 | Alerts | Azure log alert: no heartbeat 1 h; metric alert: VM unavailable → email | **yes** |

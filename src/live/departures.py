@@ -148,7 +148,14 @@ def _truck_runs(m: pd.DataFrame, col: str = "departures") -> pd.Series:
     return pd.Series(np.isin(run_id, trucks) & losing, index=m.index)
 
 
-def hourly_departures(snaps: pd.DataFrame) -> pd.DataFrame:
+def local_hour(utc_hours: pd.Series | pd.Timestamp):
+    """UTC hour(s) -> Toronto wall-clock hour without a zone (the trip pipeline's hour_ts)."""
+    if isinstance(utc_hours, pd.Timestamp):
+        return utc_hours.tz_convert(LOCAL_TZ).tz_localize(None)
+    return utc_hours.dt.tz_convert(LOCAL_TZ).dt.tz_localize(None)
+
+
+def hourly_flow(snaps: pd.DataFrame) -> pd.DataFrame:
     """Hourly estimate per station: station_id (int), hour_ts (local, naive), departures,
     arrivals, minutes_seen, in_service, complete.
 
@@ -159,20 +166,26 @@ def hourly_departures(snaps: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame(columns=["station_id", "hour_ts", "departures", "arrivals", "minutes_seen",
                                      "in_service", "complete"])
     m = minute_departures(snaps)
-    local = m["ts"].dt.tz_convert(LOCAL_TZ)
-    m = m.assign(hour_ts=local.dt.floor("h").dt.tz_localize(None),
+    # floor in UTC, then label in Toronto time: Toronto's offsets are whole hours, and flooring an
+    # aware local time raises on the repeated hour when clocks fall back
+    utc_hour = m["ts"].dt.floor("h")
+    m = m.assign(hour_ts=local_hour(utc_hour),
+                 utc_hour=utc_hour,
                  seen=np.minimum(m["gap_min"], 1.0))
     g = m.groupby(["station_id", "hour_ts"], sort=False)
     h = g.agg(departures=("departures", "sum"), arrivals=("arrivals", "sum"),
-              minutes_seen=("seen", "sum"), renting_share=("renting", "mean")).reset_index()
+              minutes_seen=("seen", "sum"), renting_share=("renting", "mean"),
+              utc_hours=("utc_hour", "nunique")).reset_index()
     h["station_id"] = h["station_id"].astype(int)
     h["in_service"] = h["renting_share"] >= 0.5
-    h["complete"] = h["minutes_seen"] >= MIN_COVERAGE * 60
+    # When clocks fall back, 1 AM happens twice: two real hours share one local label. Like the
+    # trip pipeline's dst_ok, that hour is left out instead of being counted as one.
+    h["complete"] = (h["minutes_seen"] >= MIN_COVERAGE * 60) & (h["utc_hours"] == 1)
     usable = h["in_service"] & h["complete"]
     scale = 60.0 / h["minutes_seen"].clip(lower=1)
     h["departures"] = np.where(usable, h["departures"] * scale, np.nan)
     h["arrivals"] = np.where(usable, h["arrivals"] * scale, np.nan)
-    return h.drop(columns="renting_share").sort_values(["station_id", "hour_ts"], ignore_index=True)
+    return h.drop(columns=["renting_share", "utc_hours"]).sort_values(["station_id", "hour_ts"], ignore_index=True)
 
 
 def latest_status(snaps: pd.DataFrame) -> pd.DataFrame:

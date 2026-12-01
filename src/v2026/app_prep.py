@@ -17,12 +17,15 @@ from __future__ import annotations
 
 import json
 import shutil
+from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
+import requests
 from scipy.stats import poisson
 
+from src.app_data import parse_gbfs_stations
 from src.db import DATA_PROCESSED, PROJECT_ROOT
 
 V2026 = DATA_PROCESSED / "v2026"
@@ -87,15 +90,31 @@ def mae_check(df: pd.DataFrame) -> dict:
     return out
 
 
+GBFS_STATION_INFO = "https://tor.publicbikesystem.net/ube/gbfs/v1/en/station_information"
+
+
+def ensure_stations() -> Path:
+    """Station locations for the replay map: GBFS station_information, valid Toronto points only.
+    Fetched once and kept in data/processed/stations_geo.parquet."""
+    path = DATA_PROCESSED / "stations_geo.parquet"
+    if not path.exists():
+        print("fetching GBFS station locations ...")
+        resp = requests.get(GBFS_STATION_INFO, timeout=30)
+        resp.raise_for_status()
+        stations = parse_gbfs_stations(resp.json())
+        DATA_PROCESSED.mkdir(parents=True, exist_ok=True)
+        stations.to_parquet(path, index=False)
+        print(f"  {len(stations):,} stations with valid Toronto coordinates")
+    return path
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     print(f"building app table from {FOLD_PREDS.name} ...")
     df = build_table()
     checks = mae_check(df)
 
-    stations_src = DATA_PROCESSED / "stations_geo.parquet"
-    if not stations_src.exists():
-        raise SystemExit("data/processed/stations_geo.parquet missing; run `python -m src.phase6_prep` once")
+    stations_src = ensure_stations()
     shutil.copy2(stations_src, OUT_DIR / "stations_geo.parquet")
     geo_ids = set(pd.read_parquet(stations_src)["station_id"])
     scored = set(df["station_id"].unique())

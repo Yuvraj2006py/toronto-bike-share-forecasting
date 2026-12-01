@@ -27,7 +27,7 @@ from src.live.store import LiveStationNotFound, LiveStore, LiveUnavailable
 
 Clock = Callable[[], datetime]
 
-# v2026 app data (python -m src.v2026.app_prep); APP_DATA_DIR=data/processed serves the 2024 POC.
+# v2026 app data (python -m src.v2026.app_prep); APP_DATA_DIR overrides the folder.
 DEFAULT_DATA_DIR = DATA_PROCESSED / "v2026" / "app"
 # Live poller folder (station_status, station_information, derived/, forecast/); LIVE_DATA_DIR overrides.
 DEFAULT_LIVE_DIR = PROJECT_ROOT / "data" / "live"
@@ -180,13 +180,10 @@ def _live_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 
 class LiveMapResponse(MapResponse):
     live: dict[str, Any]
-    flow: dict[str, Any] | None = None
 
 
 class LiveStationResponse(StationResponse):
     now: dict[str, Any] | None = None
-    flow: dict[str, Any] | None = None
-    availability: list[dict[str, Any]] | None = None
     live: dict[str, Any]
 
 

@@ -1,0 +1,9 @@
+# Third-party skills and tool state: not this project's code
+.claude/
+.agents/
+.superpowers/
+web/.taste-skill/
+# The taste kit's motion files, copied unedited
+web/public/assets/
+# Generated graph output
+graphify-out/

@@ -4,7 +4,7 @@ Joins, per station:
   * where it is: the newest `station_information` snapshot (name, lat, lon, capacity);
   * what it holds now: the newest `station_status` poll file (bikes, docks, renting);
   * what is expected: `forecast/latest.parquet` from `python -m src.live.forecast`;
-  * what happened: `derived/hourly_departures.parquet` (departures estimated from the poller).
+  * what happened: `derived/hourly_flow.parquet` (departures and arrivals estimated from the poller).
 
 Files are re-read only when they change, so a request costs a dictionary lookup.
 The payloads have the same shape as the replay (`src/app_store.py`), plus a `live` block.
@@ -25,7 +25,7 @@ import pandas as pd
 
 from src.app_data import build_hour_context
 from src.live import departures as dep
-from src.live.availability import GRID_STEP_MIN, GRID_STEPS, HORIZONS_MIN, outlook_grid, outlook_table
+from src.live.availability import GRID_STEP_MIN, GRID_STEPS, outlook_grid
 
 # GBFS vehicle types with propulsion electric_assist in Toronto's feed (ICONIC is the classic bike)
 EBIKE_COLS = ["vehicle_EFIT", "vehicle_ASTRO", "vehicle_BOOST"]
@@ -140,7 +140,7 @@ class LiveStore:
         return rows, summary
 
     def hourly(self) -> pd.DataFrame | None:
-        return self._load("hourly", self.dir / "derived" / "hourly_departures.parquet", pd.read_parquet)
+        return self._load("hourly", self.dir / "derived" / "hourly_flow.parquet", pd.read_parquet)
 
     def forecast_history(self, day: pd.Timestamp) -> pd.DataFrame | None:
         d = self.dir / "forecast" / "history" / f"date={day:%Y-%m-%d}"
@@ -148,11 +148,17 @@ class LiveStore:
         if not files:
             return None
         key = tuple((f.name, f.stat().st_mtime_ns) for f in files)
-        hit = self._cache.get(f"hist{day:%Y%m%d}")
+        name = f"hist{day:%Y%m%d}"
+        hit = self._cache.get(name)
         if hit is None or hit.key != key:
             cols = ["station_id", "hour_ts", "gbm_pred"]
             hit = _Cached(key, pd.concat([pd.read_parquet(f, columns=cols) for f in files], ignore_index=True))
-            self._cache[f"hist{day:%Y%m%d}"] = hit
+            self._cache[name] = hit
+            # the API only shows today and yesterday: drop older days so memory stays flat
+            keep = {name, f"hist{day - pd.Timedelta(days=1):%Y%m%d}", f"hist{day + pd.Timedelta(days=1):%Y%m%d}"}
+            # a copy of the keys: other request threads and the outlook rebuild add entries meanwhile
+            for old in [k for k in list(self._cache) if k.startswith("hist") and k not in keep]:
+                self._cache.pop(old, None)
         return hit.value
 
     # ---------- payloads ----------
@@ -163,7 +169,7 @@ class LiveStore:
         now = pd.Timestamp(self._now()).tz_convert("UTC")
         age = max(0.0, (now - polled).total_seconds())
         fc_hour = summary.get("hour_ts")
-        current = now.tz_convert(dep.LOCAL_TZ).floor("h").tz_localize(None)
+        current = dep.local_hour(now.floor("h"))
         return {
             "polled_at_utc": polled.isoformat(),
             "age_sec": round(age),
@@ -179,7 +185,7 @@ class LiveStore:
     def _context(self, summary: dict) -> dict[str, Any]:
         hour = summary.get("hour_ts")
         if hour is None:
-            hour = pd.Timestamp(self._now()).tz_convert(dep.LOCAL_TZ).floor("h").tz_localize(None).isoformat()
+            hour = dep.local_hour(pd.Timestamp(self._now()).tz_convert("UTC").floor("h")).isoformat()
         cal = summary.get("calendar", {})
         wx = summary.get("weather", {}) or {}
         ts = pd.Timestamp(hour)
@@ -201,23 +207,6 @@ class LiveStore:
             self._cache["map"] = hit
         return {**hit.value, "live": self.live_block()}
 
-    def availability(self) -> pd.DataFrame:
-        """Chance of a bike / a free dock in 15, 30, 60 min for every renting station, from the newest
-        poll and this hour's departure and arrival forecasts. Recomputed when either changes (~0.7 s)."""
-        status, _ = self.status_now()
-        forecast, _ = self.forecast()
-        keys = tuple(self._cache[k].key for k in ("status", "forecast") if k in self._cache)
-        hit = self._cache.get("avail")
-        if hit is None or hit.key != keys:
-            if forecast is None or "arr_pred" not in forecast.columns:
-                table = pd.DataFrame()
-            else:
-                rates = pd.DataFrame({"dep_rate": forecast["gbm_pred"], "arr_rate": forecast["arr_pred"]})
-                table = outlook_table(status, rates)
-            hit = _Cached(keys, table)
-            self._cache["avail"] = hit
-        return hit.value
-
     def _build_map(self) -> dict[str, Any]:
         info = self.stations()
         status, _ = self.status_now()
@@ -225,8 +214,6 @@ class LiveStore:
         ids = info.index
         status_by_id = status.reindex(ids)
         forecast_by_id = forecast.reindex(ids) if forecast is not None else None
-        outlook = self.availability()
-        outlook = outlook.reindex(ids) if not outlook.empty else None
         has_arr = forecast_by_id is not None and "arr_pred" in forecast_by_id.columns
         features = []
         for sid, row in info.iterrows():
@@ -234,13 +221,6 @@ class LiveStore:
             pred = None if forecast_by_id is None else _r(forecast_by_id.at[sid, "gbm_pred"])
             med = None if forecast_by_id is None else _r(forecast_by_id.at[sid, "gbm_median"], 0)
             extra: dict[str, Any] = {"arr_pred": _r(forecast_by_id.at[sid, "arr_pred"])} if has_arr else {}
-            if outlook is not None:
-                extra.update({
-                    "p_bike_15": _r(outlook.at[sid, "p_bike_15"], 3),
-                    "p_bike_30": _r(outlook.at[sid, "p_bike_30"], 3),
-                    "p_dock_30": _r(outlook.at[sid, "p_dock_30"], 3),
-                    "exp_bikes_60": _r(outlook.at[sid, "expected_bikes_60"], 1),
-                })
             features.append({
                 "type": "Feature",
                 "geometry": {"type": "Point", "coordinates": [round(float(row["lon"]), 6),
@@ -273,15 +253,6 @@ class LiveStore:
                                 and p["properties"]["renting"])),
             },
             "features": {"type": "FeatureCollection", "features": features},
-            "flow": {
-                "arrivals_total": _r(sum(p["properties"].get("arr_pred") or 0 for p in features), 1)
-                if has_arr else None,
-                # stations with a bike now that are more likely than not to have none in 30 minutes
-                "likely_empty_30": int(sum(1 for p in features if (p["properties"].get("bikes") or 0) > 0
-                                           and (p["properties"].get("p_bike_30") or 1) < 0.5)),
-                "likely_full_30": int(sum(1 for p in features if (p["properties"].get("docks") or 0) > 0
-                                          and (p["properties"].get("p_dock_30") or 1) < 0.5)),
-            },
         }
 
     def day_payload(self) -> dict[str, Any]:
@@ -356,12 +327,6 @@ class LiveStore:
                 "bikes": int(s["bikes"]), "docks": int(s["docks"]), "renting": bool(s["renting"]),
                 "polled_at_utc": polled.isoformat(),
             },
-            "flow": None if forecast_row is None or "arr_pred" not in forecast_row.index else {
-                "departures": _r(forecast_row.get("gbm_pred")),
-                "arrivals": _r(forecast_row.get("arr_pred")),
-                "net": _r(float(forecast_row.get("arr_pred")) - float(forecast_row.get("gbm_pred"))),
-            },
-            "availability": self._station_availability(station_id),
             "live": self.live_block(),
         }
 
@@ -442,15 +407,3 @@ class LiveStore:
         return _Cached(keys, {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS,
                               "forecast_hour": summary.get("hour_ts"),
                               "as_of_utc": polled.isoformat(), "stations": rows})
-
-    def _station_availability(self, station_id: int) -> list[dict[str, Any]] | None:
-        outlook = self.availability()
-        if outlook.empty or station_id not in outlook.index:
-            return None
-        r = outlook.loc[station_id]
-        return [
-            {"minutes": h, "p_bike": _r(r[f"p_bike_{h}"], 3), "p_dock": _r(r[f"p_dock_{h}"], 3),
-             "expected_bikes": _r(r[f"expected_bikes_{h}"], 1),
-             "bikes_low": int(r[f"bikes_p10_{h}"]), "bikes_high": int(r[f"bikes_p90_{h}"])}
-            for h in HORIZONS_MIN
-        ]

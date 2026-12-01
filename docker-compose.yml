@@ -22,14 +22,3 @@ services:
       - api
     ports:
       - "8080:8080"
-
-  lab:
-    build:
-      context: .
-      dockerfile: Dockerfile.lab
-    volumes:
-      - ./data/processed:/app/data/processed:ro
-      - ./reports:/app/reports:ro
-      - ./models:/app/models:ro
-    ports:
-      - "8501:8501"

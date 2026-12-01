@@ -18,7 +18,6 @@ import pandas as pd
 from src.app_data import build_hour_context
 
 PREDS_FILE = "app_hourly_preds.parquet"  # v2026 (src/v2026/app_prep.py)
-LEGACY_PREDS_FILE = "app_hourly_preds_2024_09.parquet"  # 2024 POC (src/phase6_prep.py)
 STATIONS_FILE = "stations_geo.parquet"
 META_FILE = "app_meta.json"
 
@@ -68,14 +67,11 @@ class AppStore:
     @classmethod
     def load(cls, data_dir: Path) -> "AppStore":
         preds_path = data_dir / PREDS_FILE
-        if not preds_path.exists() and (data_dir / LEGACY_PREDS_FILE).exists():
-            preds_path = data_dir / LEGACY_PREDS_FILE
         stations_path = data_dir / STATIONS_FILE
         missing = [p.name for p in (preds_path, stations_path) if not p.exists()]
         if missing:
             raise DataUnavailable(
-                f"missing {', '.join(missing)} in {data_dir}; run `python -m src.v2026.app_prep` "
-                "(or `python -m src.phase6_prep` for the 2024 POC) first"
+                f"missing {', '.join(missing)} in {data_dir}; run `python -m src.v2026.app_prep` first"
             )
         preds = pd.read_parquet(preds_path)
         preds["hour_ts"] = pd.to_datetime(preds["hour_ts"])

@@ -182,3 +182,31 @@ needed). Not run: it downloads and installs software, so it waits for your OK.
 5. `CLAUDE.md` and the split memory; slim down the installed context-engineering skill.
 6. The smells (`usePolling`, the `store.py` split) when that code is next touched.
 7. The explainer film, if you want one.
+
+---
+
+## 5. Second audit: Ponytail and Graphify (2026-12-01)
+
+Ponytail's repo audit (with a local Graphify code graph: 1,766 nodes, 109 communities, no model
+calls) found 11 issues; all are fixed.
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | Availability cache ignored new forecasts (a rename typo) | the duplicate path that held it was deleted (5) |
+| 2 | A half-written poll file could crash the live endpoints | atomic writes (temp file, then `os.replace`) in the poller and in all four forecast-job writes |
+| 3 | "E-bikes only" showed the chance of any bike as if it were an e-bike forecast | the answer and list say "N e-bikes now"; the chance is labelled "any bike" |
+| 4 | The forecast-history cache grew by a day forever | keeps only the day shown and its neighbours (thread-safe: a copy of the keys, `pop`) |
+| 5 | Every poll computed the station chances twice, one copy unused | `availability()`/`outlook_table` and the unused API fields removed; first `/api/live` 0.38 s |
+| 6 | The API image installed notebook and old POC packages | `requirements-api.txt` for the image; shap, matplotlib, seaborn, streamlit, statsmodels, jupyter, ipykernel removed |
+| 7 | About 2,700 lines of 2024 POC code | deleted (git tag `poc-2024`); the station fetch moved into `src/v2026/app_prep.py` |
+| 8 | No test caught finding 1 | `test_outlook_follows_a_new_forecast_not_only_a_new_poll` |
+| 9 | The live `hourly_departures()` name collided with the trip table | renamed `hourly_flow()`, file `derived/hourly_flow.parquet` |
+| 10 | The repeated 1 AM when clocks fall back | floored in UTC, and the hour is left out. Writing the test showed it was worse: flooring local time *raised* on that hour, so the job and the API would have crashed for it |
+| 11 | `RiderPanel.tsx` held eight components | split into `RiderParts`, `StationSheet`, `DropPanel` and `lib/riderText.ts` |
+
+Found while fixing: the forecast job crashed when no station had history (after a long outage); it
+now writes an empty forecast instead. Ponytail's change review then found the cache-trim race (fixed).
+
+Deployed: the forecast job (verified: no errors, `hourly_flow.parquet` written). Not deployed yet:
+the poller's atomic write and removing the old `derived/hourly_departures.parquet` on the VM (needs
+the user's OK: it restarts the running poller).

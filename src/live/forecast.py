@@ -2,7 +2,7 @@
 
 Each run (a few minutes past the hour):
   1. updates the hourly departure estimates from the newest poller snapshots
-     (`data/live/derived/hourly_departures.parquet`, only the last two days are recomputed);
+     (`data/live/derived/hourly_flow.parquet`, only the last two days are recomputed);
   2. builds the v2026 GBM features for the current hour T from those estimates
      (lags at T-1h, T-24h, T-168h; 24 h and 168 h rolling mean/std over [T-168h, T-1h]);
   3. adds the Open-Meteo forecast weather for T and the calendar;
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 import warnings
 from datetime import datetime, timezone
@@ -48,8 +49,16 @@ RECOMPUTE_HOURS = 48
 SCORE_WINDOW_H = 24
 
 
+def write_atomic(path: Path, write) -> None:
+    """Write through a hidden temp file and rename it into place, so the API (reading these files
+    while the job runs) never sees half a file."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    write(tmp)
+    os.replace(tmp, path)
+
+
 def derived_path(live_dir: Path) -> Path:
-    return live_dir / "derived" / "hourly_departures.parquet"
+    return live_dir / "derived" / "hourly_flow.parquet"
 
 
 def forecast_dir(live_dir: Path) -> Path:
@@ -66,7 +75,7 @@ def update_hourly(live_dir: Path, now_utc: pd.Timestamp) -> pd.DataFrame:
     # first run: the last 8 days are enough for every feature (and keep memory small on the VM)
     since = now_utc - (pd.Timedelta(hours=RECOMPUTE_HOURS) if have_old else pd.Timedelta(days=8))
     snaps = dep.read_snapshots(live_dir, since_utc=since)
-    fresh = dep.hourly_departures(snaps)
+    fresh = dep.hourly_flow(snaps)
     del snaps
     if not have_old:
         hourly = fresh
@@ -79,7 +88,7 @@ def update_hourly(live_dir: Path, now_utc: pd.Timestamp) -> pd.DataFrame:
         hourly = pd.concat([old[old["hour_ts"] <= first], fresh], ignore_index=True)
     hourly = hourly.sort_values(["station_id", "hour_ts"], ignore_index=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    hourly.to_parquet(path, index=False)
+    write_atomic(path, lambda tmp: hourly.to_parquet(tmp, index=False))
     return hourly
 
 
@@ -210,7 +219,8 @@ def arrivals_forecast(hourly: pd.DataFrame, target: pd.Timestamp, dep_feats: pd.
     a["city_dep_lag_1h"] = float(prev["departures"].sum()) if prev["departures"].notna().any() else np.nan
     model = joblib.load(model_path)
     cols = list(model.feature_names_in_)
-    pred = np.clip(np.asarray(model.predict(a[cols].astype("float64")), dtype="float64"), 0, None)
+    pred = (np.clip(np.asarray(model.predict(a[cols].astype("float64")), dtype="float64"), 0, None)
+            if len(a) else np.zeros(0))
     return pd.DataFrame({
         "station_id": a.index.to_numpy(),
         "arr_pred": pred,
@@ -221,7 +231,7 @@ def arrivals_forecast(hourly: pd.DataFrame, target: pd.Timestamp, dep_feats: pd.
 
 
 def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
-    return now_utc.tz_convert(dep.LOCAL_TZ).floor("h").tz_localize(None)
+    return dep.local_hour(now_utc.floor("h"))
 
 
 def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
@@ -241,7 +251,9 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         X[k] = np.nan if v is None else v
     model = joblib.load(model_path)
     features = list(model.feature_names_in_)  # the GBM_FEATURES order it was fitted with
-    pred = np.clip(np.asarray(model.predict(X[features].astype("float64")), dtype="float64"), 0, None)
+    # no station has history (e.g. after a long poller outage): an empty forecast, not a crash
+    pred = (np.clip(np.asarray(model.predict(X[features].astype("float64")), dtype="float64"), 0, None)
+            if len(X) else np.zeros(0))
 
     out = X.reset_index().rename(columns={"index": "station_id"})
     out["hour_ts"] = target
@@ -254,8 +266,9 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         arr_total = float(arr["arr_pred"].sum())
     fdir = forecast_dir(live_dir)
     (fdir / "history" / f"date={target:%Y-%m-%d}").mkdir(parents=True, exist_ok=True)
-    out.to_parquet(fdir / "history" / f"date={target:%Y-%m-%d}" / f"hour={target:%H}.parquet", index=False)
-    out.to_parquet(fdir / "latest.parquet", index=False)
+    hist_path = fdir / "history" / f"date={target:%Y-%m-%d}" / f"hour={target:%H}.parquet"
+    write_atomic(hist_path, lambda tmp: out.to_parquet(tmp, index=False))
+    write_atomic(fdir / "latest.parquet", lambda tmp: out.to_parquet(tmp, index=False))
 
     usable = hourly[hourly["departures"].notna()]
     hist_hours = int(usable["hour_ts"].nunique())
@@ -279,7 +292,7 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         "recent_score": score_recent(live_dir, hourly, target),
         "seconds": round(time.time() - t0, 1),
     }
-    (fdir / "latest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    write_atomic(fdir / "latest.json", lambda tmp: tmp.write_text(json.dumps(summary, indent=2), encoding="utf-8"))
     return summary
 
 

@@ -15,12 +15,12 @@ the station's track record over the window.
 > minute, with bikes and docks right now and rings on empty or full stations. **Replay** shows the
 > v2026 model on the Aug–Sep 2026 test window, mapped onto your current America/Toronto weekday and
 > hour, with the "Play the day" time-lapse. Without poller data the app falls back to the replay. Pointing the API at
-> `data/processed` (`APP_DATA_DIR`) brings back the 2024 POC, and the UI adapts to either.
+> another folder (`APP_DATA_DIR`) serves another replay table with the same layout.
 
 ## Run
 
 Needs the API running (`uvicorn src.api:app --port 8000` from the repo root, after
-`python -m src.phase6_prep` once for station locations and `python -m src.v2026.app_prep`).
+`python -m src.v2026.app_prep`, which also fetches station locations once).
 
 ```bash
 npm install

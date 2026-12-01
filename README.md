@@ -147,25 +147,22 @@ python -m pytest tests
 
 Raw data, DuckDB, parquet and model files stay local (`data/`, `models/` are gitignored).
 
-## Demo: map + analytical lab
+## Demo: the web app
 
 ```bash
-docker compose up --build      # map http://localhost:8080 · API :8000/api/health · lab :8501
+docker compose up --build      # app http://localhost:8080 · API :8000/api/health
 ```
 
-> The map opens in **Live** mode (this hour's forecast from the poller, see above) and has a **Replay** mode
-> that maps the Aug–Sep 2026 test window onto your current weekday and hour, with the "Play the day" time-lapse. Each station shows the expected departures (mean), the most likely single
-> number (Poisson median), the 4-week-average baseline and its track record over the window. The Streamlit
-> lab still shows the 2024 POC.
+> The app opens on **Get a bike** (rider view, see above). **Explore** is the 3D city: **Live** shows this
+> hour's forecast from the poller, **Replay** maps the Aug–Sep 2026 test window onto your current weekday
+> and hour, with the "Play the day" time-lapse.
 
 Without Docker:
 
 ```bash
-python -m src.phase6_prep          # once: GBFS station locations (+ the 2024 POC table the lab uses)
-python -m src.v2026.app_prep       # v2026 map table -> data/processed/v2026/app/ (needs the backtest)
-uvicorn src.api:app --port 8000    # APP_DATA_DIR=data/processed serves the 2024 POC instead
+python -m src.v2026.app_prep       # replay table -> data/processed/v2026/app/ (needs the backtest; fetches station locations once)
+uvicorn src.api:app --port 8000
 cd web && npm install && npm run dev   # http://localhost:5173 (proxies /api)
-streamlit run app/streamlit_lab.py     # http://localhost:8501
 ```
 
 ## 2024 proof of concept (v1)
@@ -173,9 +170,9 @@ streamlit run app/streamlit_lab.py     # http://localhost:8501
 The first version trained on Jan–Aug 2024 and tested on September 2024: GBM MAE **0.873** vs weekly naive
 1.080. Two caveats: it used **observed** weather (a leak — not available at prediction time; measured on
 v2026 as worth ≤ 0.4% MAE), and it was a single test month. The v2026 backtest above supersedes it.
-Pipeline: `python -m src.phase1_load_explore` … `src.phase6_prep`; findings in
-[`reports/phase4/`](reports/phase4/), [`reports/phase4_fair/`](reports/phase4_fair/) and
-[`reports/phase5/`](reports/phase5/).
+Its code (`src/phase1`–`phase6`, the Streamlit lab, the notebook) was removed on 2026-12-01; it is kept at
+the git tag `poc-2024`. Findings stay in [`reports/phase4/`](reports/phase4/),
+[`reports/phase4_fair/`](reports/phase4_fair/) and [`reports/phase5/`](reports/phase5/).
 
 ## Data and licences
 
@@ -187,12 +184,12 @@ Pipeline: `python -m src.phase1_load_explore` … `src.phase6_prep`; findings in
 ## Repo layout
 
 ```text
-src/v2026/    current pipeline: ingest, hourly, flags, weather, features, models, backtest
-src/          2024 POC pipeline, shared modeling + fair-eval helpers, FastAPI
-sql/          versioned DuckDB SQL (sql/v2026/ for the current pipeline)
-live_poller/  GBFS poller, nightly clean/backup, heartbeat, systemd units
-app/          Streamlit analytical lab
-web/          Vite + React + MapLibre map
+src/v2026/    trip-data pipeline: ingest, hourly, flags, weather, features, models, backtest
+src/live/     live track: departures/arrivals from GBFS, hourly forecast job, availability, API reads
+src/          FastAPI, replay store, shared modeling + fair-eval helpers
+sql/v2026/    DuckDB SQL for the pipeline
+live_poller/  GBFS poller, nightly clean/backup, heartbeat, systemd units, deploy scripts
+web/          Vite + React + MapLibre: rider views and the Explore 3D city
 reports/      findings per phase (reports/v2026/ is current)
 tests/        pipeline, modeling, API tests
 ```

@@ -57,17 +57,17 @@ def test_hourly_estimate_scales_for_missing_minutes_and_drops_thin_hours():
     # 13:00 UTC = 08:00 Toronto. 50 pairs seen, one departure per minute pair on even minutes.
     bikes = [100 - (i + 1) // 2 for i in range(51)]
     docks = [10 + (i + 1) // 2 for i in range(51)]
-    h = dep.hourly_departures(_snaps("7000", bikes, docks))
+    h = dep.hourly_flow(_snaps("7000", bikes, docks))
     row = h.iloc[0]
     assert row["hour_ts"] == pd.Timestamp("2026-11-30 08:00")
     assert row["complete"]
     assert row["departures"] == pytest.approx(25 * 60 / 50)
-    thin = dep.hourly_departures(_snaps("7001", [5] * 20, [5] * 20))
+    thin = dep.hourly_flow(_snaps("7001", [5] * 20, [5] * 20))
     assert not thin.iloc[0]["complete"] and np.isnan(thin.iloc[0]["departures"])
 
 
 def test_station_out_of_service_is_not_history():
-    h = dep.hourly_departures(_snaps("7000", [5] * 61, [5] * 61, renting=False))
+    h = dep.hourly_flow(_snaps("7000", [5] * 61, [5] * 61, renting=False))
     assert not h.iloc[0]["in_service"] and np.isnan(h.iloc[0]["departures"])
 
 
@@ -172,10 +172,7 @@ def test_live_endpoints(live_dir, tiny_model, tiny_arrivals_model):
         st = client.get("/api/live/station/7001").json()
         assert st["now"]["bikes"] + st["now"]["docks"] == 19
         assert st["series"][-1]["hour_ts"] == "2026-11-30T14:00:00"
-        assert [h["minutes"] for h in st["availability"]] == [15, 30, 60]
-        assert 0 <= st["availability"][0]["p_bike"] <= 1
-        assert st["flow"]["net"] == pytest.approx(st["flow"]["arrivals"] - st["flow"]["departures"], abs=0.02)
-        assert "p_bike_30" in props[7000] and body["flow"]["arrivals_total"] is not None
+        assert "arr_pred" in props[7000]
         assert client.get("/api/live/station/9999").status_code == 404
         out = client.get("/api/live/outlook").json()
         assert out["step_min"] == 5 and out["steps"] == 12
@@ -222,3 +219,38 @@ def test_outlook_is_rebuilt_in_the_background_after_a_new_poll(live_dir, tiny_mo
     fresh = store.outlook_payload()
     assert {s["id"]: s["bikes"] for s in fresh["stations"]}[7000] == 0
     assert fresh["as_of_utc"].startswith("2026-11-30T20:00:05")
+
+
+def test_outlook_follows_a_new_forecast_not_only_a_new_poll(live_dir, tiny_model, tiny_arrivals_model):
+    """The cache-key bug from the audit: a new forecast must reach the next answer."""
+    from src.live.store import LiveStore
+
+    wx = {"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}
+    fc.run(live_dir, pd.Timestamp("2026-11-30 14:00"), tiny_model, weather=wx, arrivals_model_path=tiny_arrivals_model)
+    store = LiveStore(live_dir, now=lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc))
+    assert store.outlook_payload()["forecast_hour"] == "2026-11-30T14:00:00"
+
+    fc.run(live_dir, pd.Timestamp("2026-11-30 15:00"), tiny_model, weather=wx, arrivals_model_path=tiny_arrivals_model)
+    store.outlook_payload()  # notices the change and rebuilds in the background
+    store._outlook_thread.join(timeout=30)
+    assert store.outlook_payload()["forecast_hour"] == "2026-11-30T15:00:00"
+
+
+def test_forecast_history_cache_keeps_only_nearby_days(live_dir, tiny_model):
+    from src.live.store import LiveStore
+
+    wx = {"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}
+    for day in ("2026-11-26", "2026-11-28", "2026-11-30"):
+        fc.run(live_dir, pd.Timestamp(f"{day} 14:00"), tiny_model, weather=wx, arrivals_model_path=None)
+    store = LiveStore(live_dir)
+    for day in ("2026-11-26", "2026-11-28", "2026-11-30"):
+        assert store.forecast_history(pd.Timestamp(day)) is not None
+    assert sorted(k for k in store._cache if k.startswith("hist")) == ["hist20261130"]
+
+
+def test_repeated_hour_when_clocks_fall_back_is_left_out():
+    # 2027-11-07: 05:00-06:59 UTC is 01:00 EDT then 01:00 EST, one local label for two hours
+    s = _snaps("7000", [10] * 120, [10] * 120, start="2027-11-07T05:00:00Z")
+    h = dep.hourly_flow(s)
+    one_am = h[h["hour_ts"] == pd.Timestamp("2027-11-07 01:00")].iloc[0]
+    assert not one_am["complete"] and np.isnan(one_am["departures"]) and np.isnan(one_am["arrivals"])

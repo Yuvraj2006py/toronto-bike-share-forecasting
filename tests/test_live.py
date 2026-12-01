@@ -153,9 +153,10 @@ def test_forecast_job_writes_latest_and_history(live_dir, tiny_model, tiny_arriv
     assert s2["recent_score"]["arrivals"]["hours"] >= 1
 
 
-def test_live_endpoints(live_dir, tiny_model):
+def test_live_endpoints(live_dir, tiny_model, tiny_arrivals_model):
     fc.run(live_dir, pd.Timestamp("2026-11-30 14:00"), tiny_model,
-           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}, arrivals_model_path=None)
+           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0},
+           arrivals_model_path=tiny_arrivals_model)
     clock = lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)  # 14:30 Toronto  # noqa: E731
     app = create_app(data_dir=live_dir / "no_replay", clock=clock, live_dir=live_dir)
     with TestClient(app) as client:
@@ -171,6 +172,10 @@ def test_live_endpoints(live_dir, tiny_model):
         st = client.get("/api/live/station/7001").json()
         assert st["now"]["bikes"] + st["now"]["docks"] == 19
         assert st["series"][-1]["hour_ts"] == "2026-11-30T14:00:00"
+        assert [h["minutes"] for h in st["availability"]] == [15, 30, 60]
+        assert 0 <= st["availability"][0]["p_bike"] <= 1
+        assert st["flow"]["net"] == pytest.approx(st["flow"]["arrivals"] - st["flow"]["departures"], abs=0.02)
+        assert "p_bike_30" in props[7000] and body["flow"]["arrivals_total"] is not None
         assert client.get("/api/live/station/9999").status_code == 404
 
 

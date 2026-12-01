@@ -178,10 +178,13 @@ def _live_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 
 class LiveMapResponse(MapResponse):
     live: dict[str, Any]
+    flow: dict[str, Any] | None = None
 
 
 class LiveStationResponse(StationResponse):
     now: dict[str, Any] | None = None
+    flow: dict[str, Any] | None = None
+    availability: list[dict[str, Any]] | None = None
     live: dict[str, Any]
 
 

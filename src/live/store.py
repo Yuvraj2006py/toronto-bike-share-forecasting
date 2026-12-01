@@ -24,6 +24,7 @@ import pandas as pd
 
 from src.app_data import build_hour_context
 from src.live import departures as dep
+from src.live.availability import HORIZONS_MIN, outlook_table
 
 STALE_AFTER_SEC = 10 * 60  # the poller writes every minute; ten quiet minutes is a problem
 SERIES_HOURS = 24
@@ -190,6 +191,23 @@ class LiveStore:
             self._cache["map"] = hit
         return {**hit.value, "live": self.live_block()}
 
+    def availability(self) -> pd.DataFrame:
+        """Chance of a bike / a free dock in 15, 30, 60 min for every renting station, from the newest
+        poll and this hour's departure and arrival forecasts. Recomputed when either changes (~0.7 s)."""
+        status, _ = self.status_now()
+        fc, _ = self.forecast()
+        keys = tuple(self._cache[k].key for k in ("status", "fc") if k in self._cache)
+        hit = self._cache.get("avail")
+        if hit is None or hit.key != keys:
+            if fc is None or "arr_pred" not in fc.columns:
+                table = pd.DataFrame()
+            else:
+                rates = pd.DataFrame({"dep_rate": fc["gbm_pred"], "arr_rate": fc["arr_pred"]})
+                table = outlook_table(status, rates)
+            hit = _Cached(keys, table)
+            self._cache["avail"] = hit
+        return hit.value
+
     def _build_map(self) -> dict[str, Any]:
         info = self.stations()
         status, _ = self.status_now()
@@ -197,11 +215,22 @@ class LiveStore:
         ids = info.index
         st = status.reindex(ids)
         f = fc.reindex(ids) if fc is not None else None
+        av = self.availability()
+        av = av.reindex(ids) if not av.empty else None
+        has_arr = f is not None and "arr_pred" in f.columns
         features = []
         for sid, row in info.iterrows():
             s = st.loc[sid]
             pred = None if f is None else _r(f.at[sid, "gbm_pred"])
             med = None if f is None else _r(f.at[sid, "gbm_median"], 0)
+            extra: dict[str, Any] = {"arr_pred": _r(f.at[sid, "arr_pred"])} if has_arr else {}
+            if av is not None:
+                extra.update({
+                    "p_bike_15": _r(av.at[sid, "p_bike_15"], 3),
+                    "p_bike_30": _r(av.at[sid, "p_bike_30"], 3),
+                    "p_dock_30": _r(av.at[sid, "p_dock_30"], 3),
+                    "exp_bikes_60": _r(av.at[sid, "expected_bikes_60"], 1),
+                })
             features.append({
                 "type": "Feature",
                 "geometry": {"type": "Point", "coordinates": [round(float(row["lon"]), 6),
@@ -216,6 +245,7 @@ class LiveStore:
                     "docks": None if pd.isna(s["docks"]) else int(s["docks"]),
                     "capacity": None if pd.isna(row["capacity"]) else int(row["capacity"]),
                     "renting": bool(s["renting"]) if not pd.isna(s["renting"]) else False,
+                    **extra,
                 },
             })
         preds = [p["properties"]["gbm_pred"] for p in features if p["properties"]["gbm_pred"] is not None]
@@ -233,6 +263,15 @@ class LiveStore:
                                 and p["properties"]["renting"])),
             },
             "features": {"type": "FeatureCollection", "features": features},
+            "flow": {
+                "arrivals_total": _r(sum(p["properties"].get("arr_pred") or 0 for p in features), 1)
+                if has_arr else None,
+                # stations with a bike now that are more likely than not to have none in 30 minutes
+                "likely_empty_30": int(sum(1 for p in features if (p["properties"].get("bikes") or 0) > 0
+                                           and (p["properties"].get("p_bike_30") or 1) < 0.5)),
+                "likely_full_30": int(sum(1 for p in features if (p["properties"].get("docks") or 0) > 0
+                                          and (p["properties"].get("p_dock_30") or 1) < 0.5)),
+            },
         }
 
     def day_payload(self) -> dict[str, Any]:
@@ -307,5 +346,23 @@ class LiveStore:
                 "bikes": int(s["bikes"]), "docks": int(s["docks"]), "renting": bool(s["renting"]),
                 "polled_at_utc": polled.isoformat(),
             },
+            "flow": None if frow is None or "arr_pred" not in frow.index else {
+                "departures": _r(frow.get("gbm_pred")),
+                "arrivals": _r(frow.get("arr_pred")),
+                "net": _r(float(frow.get("arr_pred")) - float(frow.get("gbm_pred"))),
+            },
+            "availability": self._station_availability(station_id),
             "live": self.live_block(),
         }
+
+    def _station_availability(self, station_id: int) -> list[dict[str, Any]] | None:
+        av = self.availability()
+        if av.empty or station_id not in av.index:
+            return None
+        r = av.loc[station_id]
+        return [
+            {"minutes": h, "p_bike": _r(r[f"p_bike_{h}"], 3), "p_dock": _r(r[f"p_dock_{h}"], 3),
+             "expected_bikes": _r(r[f"expected_bikes_{h}"], 1),
+             "bikes_low": int(r[f"bikes_p10_{h}"]), "bikes_high": int(r[f"bikes_p90_{h}"])}
+            for h in HORIZONS_MIN
+        ]

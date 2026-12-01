@@ -114,8 +114,10 @@ Method, sanity check and warm-up: [`reports/v2026/phase_d/LIVE.md`](reports/v202
 
 **Arrivals** (bikes docking) are modelled the same way: test MAE 0.924 vs 1.007 for the 4-week
 average (−8.3%), totals within 0.3% ([`ARRIVALS.md`](reports/v2026/phase_d/arrivals/ARRIVALS.md)).
-Departures and arrivals together give each station's net flow, the basis for the next step: the
-chance that a station runs out of bikes or docks within the hour.
+Departures and arrivals together give each station's net flow, and with the bikes there now, the
+**chance of a bike or a free dock in 15, 30 and 60 minutes**. It beats "it'll stay as it is" by
+19–26% on the poller's history
+([`AVAILABILITY_CHECK.md`](reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md)).
 
 ## Reproduce the v2026 pipeline
 

@@ -47,6 +47,15 @@ the 4-week average; `reports/v2026/phase_d/arrivals/ARRIVALS.md`). Live, Dec 1 (
 MAE 0.54 per station-hour for arrivals and 0.55 for departures; both read about 28% low in
 total during the warm-up.
 
+## Availability
+
+`src/live/availability.py` turns bikes now + this hour's departure and arrival forecasts into the
+chance of a bike and of a free dock in 15, 30 and 60 minutes (a bounded birth–death chain), for
+every station each minute (`/api/live` features `p_bike_15`, `p_bike_30`, `p_dock_30`,
+`exp_bikes_60`; `/api/live/station/{id}` → `availability`, `flow`). Checked on 29 hours of poller
+history it beats "it'll look like it does now" by 19–26% (Brier) and is well calibrated above 70%;
+see `reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md`.
+
 ## The forecast
 
 - Model: `models/v2026/gbm_full_poisson.joblib` (500 trees, lr 0.05, 63 leaves; trained through

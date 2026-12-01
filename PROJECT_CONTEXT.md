@@ -158,10 +158,12 @@ DuckDB fits append-only bulk data better and cheaper than managed Postgres.
 
 ## 6. Honest gaps
 
-1. **Replay, not live.** Map/API show v2026 predictions for Aug–Sep 2026, replayed onto today's weekday/hour (the lab still shows the POC).
-2. **No live forecast.** Trip files lag weeks, so `lag_1h` / rolling features can't be computed in real
-   time from official data. A deployed 1-hour forecast needs a live source of recent departures; GBFS gives
-   net bike counts, not departures, so this is unsolved.
+1. **Live departures are estimated, not yet validated.** Since 2026-12-01 the map's Live mode forecasts
+   the current hour from departures inferred from GBFS bike counts (`src/live/`,
+   `reports/v2026/phase_d/LIVE.md`). The daily totals look right (Nov 30: 18.7k vs 15.7k on Nov 2025 Mondays),
+   but there are no overlapping trip files to check station-hours against until Nov–Dec 2026 are published.
+2. **Warm-up.** The model never saw a missing `lag_168h`, so the live forecast reads low (−31% on Nov 30)
+   until a week of continuous history (about 2026-12-07) and again after any long poller outage.
 3. **Censored demand.** Hours when a station was empty count as zero departures. The live inventory can flag
    these once a few weeks have accumulated.
 4. **City-level weather** (one point); weather barely matters for the 1-hour model, so low priority.

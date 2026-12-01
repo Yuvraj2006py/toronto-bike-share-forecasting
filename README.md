@@ -102,6 +102,16 @@ It runs 24/7 on an Azure for Students VM:
 Pull the data locally with `live_poller\pull_live_data.ps1`. Setup, schema and operations:
 [`live_poller/README.md`](live_poller/README.md).
 
+### Live forecast (Phase D steps 2–3)
+
+The poller's bike counts become **estimated departures** per station-hour (a bike leaving with
+its dock freed; rebalancing-truck runs filtered out), which rebuild the model's lag features in
+real time. `python -m src.live.forecast` then forecasts the hour in progress with the v2026
+one-hour model. It runs at :03 past every hour on the VM, and its track record (forecast vs
+estimate) is kept for the last 24 hours. The map opens in **Live** mode: forecast columns, rings
+on stations with no bikes or no docks, bikes right now per station and a freshness badge.
+Method, sanity check and warm-up: [`reports/v2026/phase_d/LIVE.md`](reports/v2026/phase_d/LIVE.md).
+
 ## Reproduce the v2026 pipeline
 
 Trip ZIPs from the City of Toronto Open Data
@@ -131,8 +141,8 @@ Raw data, DuckDB, parquet and model files stay local (`data/`, `models/` are git
 docker compose up --build      # map http://localhost:8080 · API :8000/api/health · lab :8501
 ```
 
-> The map serves the **v2026 model**, replaying the Aug–Sep 2026 test window onto your current weekday and
-> hour (not a live forecast yet). Each station shows the expected departures (mean), the most likely single
+> The map opens in **Live** mode (this hour's forecast from the poller, see above) and has a **Replay** mode
+> that maps the Aug–Sep 2026 test window onto your current weekday and hour, with the "Play the day" time-lapse. Each station shows the expected departures (mean), the most likely single
 > number (Poisson median), the 4-week-average baseline and its track record over the window. The Streamlit
 > lab still shows the 2024 POC.
 
@@ -178,9 +188,8 @@ tests/        pipeline, modeling, API tests
 ## Roadmap
 
 - ~~Point the map and API at the v2026 model; show mean and median~~ (done 2026-11-30)
-- Estimate live departures from the GBFS poller (drops in bike count) and check them against the
-  official trip files
-- Hourly live forecast job on the VM, plus live bikes/docks on the map
+- ~~Estimate live departures from the GBFS poller; hourly live forecast; live bikes/docks on the map~~
+  (done 2026-12-01). Still to do: check the estimates against the Nov–Dec 2026 trip files once published
 - Use live inventory to flag empty-station hours (censored demand) in training
 - Station availability forecasting ("will there be a bike in 30 minutes?") from the live data
 - Public deployment of the map + API

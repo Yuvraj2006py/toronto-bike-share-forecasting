@@ -1,0 +1,261 @@
+"""Hourly live forecast: departures per station for the hour in progress.
+
+Each run (a few minutes past the hour):
+  1. updates the hourly departure estimates from the newest poller snapshots
+     (`data/live/derived/hourly_departures.parquet`, only the last two days are recomputed);
+  2. builds the v2026 GBM features for the current hour T from those estimates
+     (lags at T-1h, T-24h, T-168h; 24 h and 168 h rolling mean/std over [T-168h, T-1h]);
+  3. adds the Open-Meteo forecast weather for T and the calendar;
+  4. predicts with the v2026 one-hour model (`models/v2026/gbm_full_poisson.joblib`);
+  5. writes `data/live/forecast/latest.parquet` + `latest.json`, a copy per hour under
+     `forecast/history/`, and scores earlier forecasts against their estimated departures.
+
+The model handles missing values, so it runs while the live history is still short; the
+summary says how much history the features had (`history`), since a missing lag_168h was
+never seen in training (`score_ok` required it).
+
+Run:
+    python -m src.live.forecast            # forecast the current hour
+    python -m src.live.forecast --hour 2026-11-30T17:00
+    python -m src.live.forecast --backfill 2026-11-30T06:00   # every hour since then
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import warnings
+from datetime import datetime, timezone
+from pathlib import Path
+
+import holidays
+import joblib
+import numpy as np
+import pandas as pd
+import requests
+from scipy.stats import poisson
+
+from src.live import departures as dep
+
+# Runs on the poller VM too, so only src.live is imported; the model carries its own feature order.
+MODEL_PATH = dep.PROJECT_ROOT / "models" / "v2026" / "gbm_full_poisson.joblib"
+WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
+LAT, LON = 43.65, -79.38  # same point as the training weather (src/v2026/weather.py)
+RECOMPUTE_HOURS = 48
+SCORE_WINDOW_H = 24
+
+
+def derived_path(live_dir: Path) -> Path:
+    return live_dir / "derived" / "hourly_departures.parquet"
+
+
+def forecast_dir(live_dir: Path) -> Path:
+    return live_dir / "forecast"
+
+
+# ---------- 1. hourly estimates ----------
+
+def update_hourly(live_dir: Path, now_utc: pd.Timestamp) -> pd.DataFrame:
+    path = derived_path(live_dir)
+    old = pd.read_parquet(path) if path.exists() else None
+    have_old = old is not None and not old.empty
+    # first run: the last 8 days are enough for every feature (and keep memory small on the VM)
+    since = now_utc - (pd.Timedelta(hours=RECOMPUTE_HOURS) if have_old else pd.Timedelta(days=8))
+    snaps = dep.read_snapshots(live_dir, since_utc=since)
+    fresh = dep.hourly_departures(snaps)
+    del snaps
+    if not have_old:
+        hourly = fresh
+    elif fresh.empty:
+        hourly = old
+    else:
+        # the first recomputed hour may be partial (the window starts mid-hour): keep the old copy
+        first = fresh["hour_ts"].min()
+        fresh = fresh[fresh["hour_ts"] > first]
+        hourly = pd.concat([old[old["hour_ts"] <= first], fresh], ignore_index=True)
+    hourly = hourly.sort_values(["station_id", "hour_ts"], ignore_index=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    hourly.to_parquet(path, index=False)
+    return hourly
+
+
+# ---------- 2-3. features ----------
+
+def history_features(hourly: pd.DataFrame, target: pd.Timestamp) -> pd.DataFrame:
+    """Lag and rolling features for hour `target` (local, naive), one row per station."""
+    win = hourly[(hourly["hour_ts"] >= target - pd.Timedelta(hours=168)) & (hourly["hour_ts"] < target)]
+    piv = win.pivot_table(index="station_id", columns="hour_ts", values="departures", aggfunc="first",
+                          dropna=False)
+    hours = pd.date_range(target - pd.Timedelta(hours=168), target - pd.Timedelta(hours=1), freq="h")
+    piv = piv.reindex(columns=hours)
+    vals = piv.to_numpy(dtype="float64")
+    last24 = vals[:, -24:]
+    with np.errstate(all="ignore"):
+        feats = pd.DataFrame({
+            "lag_1h": vals[:, -1],
+            "lag_24h": vals[:, -24],
+            "lag_168h": vals[:, 0],
+            "roll_mean_24h": np.nanmean(last24, axis=1),
+            "roll_std_24h": _nanstd_samp(last24),
+            "roll_mean_168h": np.nanmean(vals, axis=1),
+            "roll_std_168h": _nanstd_samp(vals),
+            "hours_seen_168h": np.isfinite(vals).sum(axis=1),
+        }, index=piv.index)
+    return feats
+
+
+def _nanstd_samp(a: np.ndarray) -> np.ndarray:
+    n = np.isfinite(a).sum(axis=1)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # rows with < 2 values; set to NaN below
+        sd = np.nanstd(a, axis=1, ddof=1)
+    return np.where(n >= 2, sd, np.nan)
+
+
+def calendar_features(target: pd.Timestamp) -> dict[str, float]:
+    on = holidays.Canada(subdiv="ON", years=[target.year])
+    dow = (target.day_of_week + 1) % 7  # DuckDB EXTRACT(dow): Sunday = 0
+    return {
+        "hour_of_day": target.hour,
+        "day_of_week": dow,
+        "month": target.month,
+        "is_weekend": int(dow in (0, 6)),
+        "is_holiday": int(target.date() in on),
+    }
+
+
+def fetch_weather(target: pd.Timestamp) -> dict[str, float | None]:
+    """Open-Meteo forecast for the target hour (Toronto local time)."""
+    params = {
+        "latitude": LAT, "longitude": LON, "timezone": dep.LOCAL_TZ,
+        "hourly": "temperature_2m,precipitation,wind_speed_10m",
+        "past_days": 1, "forecast_days": 2,
+    }
+    try:
+        r = requests.get(WEATHER_URL, params=params, timeout=20)
+        r.raise_for_status()
+        h = r.json()["hourly"]
+        key = target.strftime("%Y-%m-%dT%H:00")
+        i = h["time"].index(key)
+        return {"temp_c": h["temperature_2m"][i], "precip_mm": h["precipitation"][i],
+                "wind_speed_kmh": h["wind_speed_10m"][i]}
+    except Exception as exc:  # noqa: BLE001 — weather barely moves the 1-h model; run without it
+        print(f"weather unavailable ({type(exc).__name__}: {exc}); predicting without it")
+        return {"temp_c": None, "precip_mm": None, "wind_speed_kmh": None}
+
+
+# ---------- 4-5. predict, save, score ----------
+
+def score_recent(live_dir: Path, hourly: pd.DataFrame, target: pd.Timestamp) -> dict:
+    """MAE of the last day's forecasts against the estimated departures, and the same-hour-last-week
+    baseline (lag_168h) on the same rows when it existed."""
+    hist = forecast_dir(live_dir) / "history"
+    rows = []
+    for k in range(1, SCORE_WINDOW_H + 1):
+        h = target - pd.Timedelta(hours=k)
+        p = hist / f"date={h:%Y-%m-%d}" / f"hour={h:%H}.parquet"
+        if p.exists():
+            rows.append(pd.read_parquet(p, columns=["station_id", "hour_ts", "gbm_pred", "lag_168h"]))
+    if not rows:
+        return {"hours": 0}
+    f = pd.concat(rows, ignore_index=True)
+    j = f.merge(hourly[["station_id", "hour_ts", "departures"]], on=["station_id", "hour_ts"])
+    j = j[j["departures"].notna()]
+    if j.empty:
+        return {"hours": 0}
+    out = {
+        "hours": int(j["hour_ts"].nunique()),
+        "rows": int(len(j)),
+        "gbm_mae": float((j["gbm_pred"] - j["departures"]).abs().mean()),
+        "mean_departures": float(j["departures"].mean()),
+        "predicted_total": float(j["gbm_pred"].sum()),
+        "estimated_total": float(j["departures"].sum()),
+    }
+    b = j[j["lag_168h"].notna()]
+    if len(b):
+        out["baseline_rows"] = int(len(b))
+        out["baseline_mae"] = float((b["lag_168h"] - b["departures"]).abs().mean())
+        out["gbm_mae_on_baseline_rows"] = float((b["gbm_pred"] - b["departures"]).abs().mean())
+    return out
+
+
+def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
+    return now_utc.tz_convert(dep.LOCAL_TZ).floor("h").tz_localize(None)
+
+
+def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
+        model_path: Path = MODEL_PATH, weather: dict | None = None,
+        hourly: pd.DataFrame | None = None) -> dict:
+    t0 = time.time()
+    now_utc = pd.Timestamp.now(tz="UTC")
+    target = target if target is not None else current_hour_local(now_utc)
+    if hourly is None:
+        hourly = update_hourly(live_dir, now_utc)
+    feats = history_features(hourly, target)
+    feats = feats[feats["hours_seen_168h"] > 0]
+    cal = calendar_features(target)
+    wx = weather if weather is not None else fetch_weather(target)
+    X = feats.copy()
+    for k, v in {**cal, **wx}.items():
+        X[k] = np.nan if v is None else v
+    model = joblib.load(model_path)
+    features = list(model.feature_names_in_)  # the GBM_FEATURES order it was fitted with
+    pred = np.clip(np.asarray(model.predict(X[features].astype("float64")), dtype="float64"), 0, None)
+
+    out = X.reset_index().rename(columns={"index": "station_id"})
+    out["hour_ts"] = target
+    out["gbm_pred"] = pred
+    out["gbm_median"] = poisson.ppf(0.5, np.clip(pred, 1e-9, None))
+    fdir = forecast_dir(live_dir)
+    (fdir / "history" / f"date={target:%Y-%m-%d}").mkdir(parents=True, exist_ok=True)
+    out.to_parquet(fdir / "history" / f"date={target:%Y-%m-%d}" / f"hour={target:%H}.parquet", index=False)
+    out.to_parquet(fdir / "latest.parquet", index=False)
+
+    usable = hourly[hourly["departures"].notna()]
+    hist_hours = int(usable["hour_ts"].nunique())
+    lag168_share = float(feats["lag_168h"].notna().mean()) if len(feats) else 0.0
+    summary = {
+        "hour_ts": target.isoformat(),
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "model": model_path.name,
+        "stations": int(len(out)),
+        "predicted_total": float(pred.sum()),
+        "weather": wx,
+        "calendar": cal,
+        "history": {
+            "hours_with_estimates": hist_hours,
+            "first_hour": usable["hour_ts"].min().isoformat() if hist_hours else None,
+            "lag_168h_share": round(lag168_share, 3),
+            "full": lag168_share >= 0.8,
+        },
+        "recent_score": score_recent(live_dir, hourly, target),
+        "seconds": round(time.time() - t0, 1),
+    }
+    (fdir / "latest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--live-dir", type=Path, default=dep.LIVE_DIR)
+    ap.add_argument("--hour", help="local hour to forecast, e.g. 2026-11-30T17:00 (default: now)")
+    ap.add_argument("--model", type=Path, default=MODEL_PATH)
+    ap.add_argument("--backfill", help="forecast every hour from this local hour up to now")
+    a = ap.parse_args()
+    if a.backfill:
+        # forecast each past hour from a.backfill up to now (fills the track record after a gap)
+        hourly = update_hourly(a.live_dir, pd.Timestamp.now(tz="UTC"))
+        now = current_hour_local(pd.Timestamp.now(tz="UTC"))
+        for h in pd.date_range(pd.Timestamp(a.backfill).floor("h"), now, freq="h"):
+            s = run(a.live_dir, h, a.model, hourly=hourly)
+            print(h, round(s["predicted_total"]))
+        return
+    target = pd.Timestamp(a.hour).floor("h") if a.hour else None
+    s = run(a.live_dir, target, a.model)
+    print(json.dumps({k: s[k] for k in ("hour_ts", "stations", "predicted_total", "history",
+                                         "recent_score", "seconds")}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

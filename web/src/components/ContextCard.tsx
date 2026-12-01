@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { dayType, dayTypeLabel, fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
 import { formatClock, formatDay, formatHour } from '../lib/hour'
+import { warmup } from '../lib/live'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { useMapApp } from '../state/MapAppContext'
 import { Grip } from './Grip'
+import { LiveBadge } from './LiveBadge'
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -30,8 +32,12 @@ export function ContextCard() {
   const collapsed = state.contextCollapsed
 
   const windowLabel = state.meta?.window_label ?? 'the test window'
-  const origin =
-    meta.isNow && state.clockLocal
+  const live = meta.isLive ? data?.live : undefined
+  const warm = warmup(live)
+  const score = live?.recent_score
+  const origin = meta.isLive
+    ? 'Departures are estimated every minute from the bike counts in the Bike Share Toronto feed, and the model forecasts this hour from the hours before it.'
+    : meta.isNow && state.clockLocal
       ? `Your clock reads ${formatClock(state.clockLocal)}, so the map shows the same weekday and hour from the ${windowLabel} test window.`
       : `You picked this hour from the ${windowLabel} test window.`
 
@@ -79,13 +85,25 @@ export function ContextCard() {
       <h1 id="hero-title" className="context__time" aria-live="polite">
         <span className="context__hour num">{ctx ? `${formatHour(ctx.hour_ts)}.` : '—'}</span>
         <span className="context__title">
-          Next-hour departures at {stats ? stats.stations_on_map.toLocaleString('en-CA') : '1,000+'} Toronto stations.
+          {meta.isLive ? 'Live forecast' : 'Next-hour departures'} at {stats ? stats.stations_on_map.toLocaleString('en-CA') : '1,000+'} Toronto stations.
         </span>
       </h1>
-      <p className="context__day">{ctx ? formatDay(ctx.hour_ts) : 'Loading the city…'}</p>
+      <p className="context__day">
+        {ctx ? formatDay(ctx.hour_ts) : 'Loading the city…'}
+        {live && <> <LiveBadge live={live} /></>}
+      </p>
       <p className="context__total num" aria-live="polite">
         {stats ? <><strong>{fmtCount(stats.predicted_total)}</strong> bikes expected to leave this hour.</> : ' '}
+        {live && stats?.empty !== undefined && (
+          <> <span className="context__stock">{fmtCount(stats.empty)} stations empty, {fmtCount(stats.full ?? 0)} full right now.</span></>
+        )}
       </p>
+      {live && warm.warming && (
+        <p className="context__warm">
+          Warming up: the forecast has {warm.days < 1 ? 'less than a day' : `${warm.days} day${warm.days === 1 ? '' : 's'}`} of live
+          history and reads low until it has a full week.
+        </p>
+      )}
 
       <p className="context__weather num" aria-label="Conditions the forecast used">
         {ctx ? (
@@ -109,14 +127,23 @@ export function ContextCard() {
       {detailsOpen && (
         <div className="context__details">
           <p className="context__origin">{origin}</p>
+          {live && score && score.hours > 0 && score.gbm_mae !== undefined && (
+            <p className="context__origin">
+              Last {score.hours} hours: off by <span className="num">{fmt(score.gbm_mae, 2)}</span> rides per station
+              each hour on average; <span className="num">{fmtCount(score.predicted_total ?? null)}</span> rides expected,{' '}
+              <span className="num">{fmtCount(score.estimated_total ?? null)}</span> estimated from the feed.
+            </p>
+          )}
           <dl className="totals">
             <div>
               <dt>Predicted rides</dt>
               <dd className="num">{stats ? fmt(stats.predicted_total, 0) : '—'}</dd>
             </div>
             <div>
-              <dt>Actual rides</dt>
-              <dd className="num">{stats ? fmt(stats.actual_total, 0) : '—'}</dd>
+              <dt>{meta.isLive ? 'Empty / full' : 'Actual rides'}</dt>
+              <dd className="num">
+                {!stats ? '—' : meta.isLive ? `${stats.empty ?? '—'} / ${stats.full ?? '—'}` : fmt(stats.actual_total, 0)}
+              </dd>
             </div>
             <div>
               <dt>Stations</dt>

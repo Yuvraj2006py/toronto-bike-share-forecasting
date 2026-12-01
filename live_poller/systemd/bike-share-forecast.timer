@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the live forecast a few minutes past every hour
+
+[Timer]
+# :03 gives the poller two minute-snapshots of the new hour; the nightly job runs at 00:20 UTC.
+OnCalendar=*-*-* *:03:00
+Persistent=true
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

@@ -28,6 +28,11 @@ M a few days, L a week or more). They are grouped by goal and ordered within eac
 
 ## C. Make it live (needs Phase D steps 2 and 3)
 
+**Done 2026-12-01** (C1–C3, see `reports/v2026/phase_d/LIVE.md`): Live is the default mode. Columns
+show this hour's live forecast, rings mark stations with no bikes or no docks, the station panel
+shows bikes and docks right now, the hour card has "Live · updated N min ago" (amber after 10
+quiet minutes) and a warm-up note, and the hour strip shows today's estimated rides.
+
 | # | Feature | Why | Size |
 |---|---|---|---|
 | C1 | **Live bikes and docks.** A ring on each column shows bikes available right now (from the GBFS poller); empty and full stations stand out | What a rider actually needs, and it uses the pipeline that already runs on Azure | M |

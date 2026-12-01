@@ -4,7 +4,7 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'react'
 import type { StationCollection } from '../api/types'
-import { circleColorExpression, circleRadiusExpression } from '../lib/colors'
+import { STOCK_EMPTY, STOCK_FULL, circleColorExpression, circleRadiusExpression } from '../lib/colors'
 import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, toColumns } from '../lib/columns'
 import type { ColumnCollection } from '../lib/columns'
 import { fmt } from '../lib/context'
@@ -20,6 +20,7 @@ const DOTS_LAYER = 'stations-circle'
 const GLOW_LAYER = 'stations-shadow' // contact shadow pooled under each column
 const COLUMN_LAYER = 'stations-columns'
 const SELECTED_LAYER = 'stations-selected'
+const STOCK_LAYER = 'stations-stock'  // live: a ring at the foot of stations with no bikes or no docks
 const BUILDINGS_LAYER = 'buildings-3d'
 const EMPTY_POINTS: StationCollection = { type: 'FeatureCollection', features: [] }
 const EMPTY_COLUMNS: ColumnCollection = { type: 'FeatureCollection', features: [] }
@@ -195,6 +196,23 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     },
   }, before)
 
+  // Live stock: rings on the ground under the columns. Replay features have no counts, so nothing draws.
+  addLayerSafe(map, {
+    id: STOCK_LAYER,
+    type: 'circle',
+    source: POINTS,
+    filter: ['all', ['==', ['get', 'renting'], true],
+      ['any', ['==', ['get', 'bikes'], 0], ['==', ['get', 'docks'], 0]]] as ExpressionSpecification,
+    paint: {
+      'circle-color': 'rgba(0,0,0,0)',
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 13, 5, 16, 14] as ExpressionSpecification,
+      'circle-stroke-color': ['case', ['==', ['get', 'bikes'], 0], STOCK_EMPTY, STOCK_FULL] as ExpressionSpecification,
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 14, 2.2] as ExpressionSpecification,
+      'circle-stroke-opacity': 0.9,
+      'circle-pitch-alignment': 'map',
+    },
+  }, before)
+
   addLayerSafe(map, {
     id: SELECTED_LAYER,
     type: 'circle',
@@ -210,7 +228,7 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
   })
 }
 
-interface Hover { x: number; y: number; name: string; pred: number | null }
+interface Hover { x: number; y: number; id: number; name: string; pred: number | null }
 
 export function MapView() {
   const { state, actions, meta } = useMapApp()
@@ -310,7 +328,7 @@ export function MapView() {
       setHover(typeof id === 'number' ? id : null)
       if (f && typeof id === 'number') {
         const pred = Number(f.properties?.gbm_pred)
-        setHoverInfo({ x: event.point.x, y: event.point.y, name: String(f.properties?.name ?? ''), pred: Number.isFinite(pred) ? pred : null })
+        setHoverInfo({ x: event.point.x, y: event.point.y, id, name: String(f.properties?.name ?? ''), pred: Number.isFinite(pred) ? pred : null })
       }
     }
     const onLeave = () => {
@@ -457,6 +475,8 @@ export function MapView() {
   }, [ready, selection, features, mode])
 
   const loading = state.map.status === 'loading'
+  const hoverStock = hover ? (meta.mapData?.features.features.find((f) => f.properties.station_id === hover.id)?.properties ?? null) : null
+
   return (
     <>
       <div
@@ -474,6 +494,11 @@ export function MapView() {
         <div className="map-tip panel" data-flip={hover.x > window.innerWidth - 300 || undefined} style={{ left: hover.x, top: hover.y }} aria-hidden="true">
           <span className="map-tip__name">{hover.name}</span>
           <span className="map-tip__value num">{fmt(hover.pred)} <small>expected</small></span>
+          {hoverStock && hoverStock.bikes != null && (
+            <span className="map-tip__stock num" data-empty={hoverStock.bikes === 0 || undefined} data-full={hoverStock.docks === 0 || undefined}>
+              {hoverStock.bikes} bike{hoverStock.bikes === 1 ? '' : 's'} · {hoverStock.docks ?? '—'} docks now
+            </span>
+          )}
         </div>
       )}
     </>

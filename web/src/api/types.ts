@@ -22,6 +22,11 @@ export interface StationProps {
   gbm_pred: number | null
   gbm_median?: number | null
   actual: number | null
+  /** Live only: what the station holds right now. */
+  bikes?: number | null
+  docks?: number | null
+  capacity?: number | null
+  renting?: boolean
 }
 
 export interface StationFeature {
@@ -40,6 +45,33 @@ export interface MapStats {
   stations_missing_geo: number
   predicted_total: number | null
   actual_total: number | null
+  /** Live only: stations renting with no bikes, or with no free docks. */
+  empty?: number
+  full?: number
+}
+
+export interface LiveScore {
+  hours: number
+  rows?: number
+  gbm_mae?: number
+  mean_departures?: number
+  predicted_total?: number
+  estimated_total?: number
+  baseline_mae?: number
+  gbm_mae_on_baseline_rows?: number
+}
+
+/** Freshness and quality of the live feed and forecast. */
+export interface LiveInfo {
+  polled_at_utc: string
+  age_sec: number
+  stale: boolean
+  forecast_hour: string | null
+  forecast_generated_at_utc: string | null
+  forecast_is_current: boolean
+  history: { hours_with_estimates: number; first_hour: string | null; lag_168h_share: number; full: boolean } | null
+  recent_score: LiveScore | null
+  source: string
 }
 
 export interface MapResponse {
@@ -47,6 +79,7 @@ export interface MapResponse {
   demo: Demo
   stats: MapStats
   features: StationCollection
+  live?: LiveInfo
 }
 
 export interface SeriesPoint {
@@ -91,6 +124,8 @@ export interface StationResponse {
     roll_mean_24h: number | null
   }
   series: SeriesPoint[]
+  now?: { bikes: number; docks: number; renting: boolean; polled_at_utc: string } | null
+  live?: LiveInfo
 }
 
 export interface DayHour {

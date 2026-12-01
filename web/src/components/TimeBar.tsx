@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { rampGradientCss } from '../lib/colors'
+import { STOCK_EMPTY, STOCK_FULL, rampGradientCss } from '../lib/colors'
 import { dayHours, formatHour, formatHourShort, isWithin } from '../lib/hour'
 import { useMapApp } from '../state/MapAppContext'
 
@@ -22,6 +22,12 @@ export function Legend() {
         <span>{(meta.scaleMax / 2).toFixed(0)}</span>
         <span>{meta.scaleMax.toFixed(0)}+</span>
       </span>
+      {meta.isLive && (
+        <span className="legend__stock">
+          <span><i style={{ borderColor: STOCK_EMPTY }} aria-hidden="true" />No bikes</span>
+          <span><i style={{ borderColor: STOCK_FULL }} aria-hidden="true" />No docks</span>
+        </span>
+      )}
     </div>
   )
 }
@@ -38,14 +44,38 @@ function PlayIcon({ playing }: { playing: boolean }) {
   )
 }
 
+/** Live now, or the Aug–Sep 2026 replay with its time-lapse. */
+function SourceSwitch() {
+  const { state, actions } = useMapApp()
+  const windowLabel = state.meta?.window_label ?? 'Aug–Sep 2026'
+  return (
+    <div className="source-switch" role="group" aria-label="What the map shows">
+      <button type="button" aria-pressed={state.source === 'live'} onClick={() => actions.setSource('live')}>
+        <span className="source-switch__dot" aria-hidden="true" />
+        Live
+      </button>
+      <button type="button" aria-pressed={state.source === 'replay'} onClick={() => actions.setSource('replay')} title={`Replay the ${windowLabel} test window`}>
+        Replay
+      </button>
+    </div>
+  )
+}
+
 export function TimeBar() {
   const { state, actions, meta } = useMapApp()
   const hour = meta.hour
   const hours = hour ? dayHours(hour) : []
   const bounds = state.meta
+  const live = meta.isLive
   const currentRef = useRef<HTMLButtonElement>(null)
-  // the day's curve: each hour's bar is as tall as its citywide expected rides
-  const totals = new Map((state.day?.hours ?? []).map((h) => [h.hour_ts, h.predicted_total ?? 0]))
+  // the day's curve: each hour's bar is as tall as its citywide rides. Replay: expected rides.
+  // Live: rides estimated from the feed for past hours, the forecast for this hour.
+  const totals = new Map(
+    (state.day?.hours ?? []).map((h) => [
+      h.hour_ts,
+      (live && h.hour_ts !== hour ? h.actual_total : h.predicted_total) ?? 0,
+    ]),
+  )
   const peak = Math.max(1, ...totals.values())
 
   useEffect(() => {
@@ -55,26 +85,35 @@ export function TimeBar() {
   return (
     <nav className="panel timebar" aria-label="Choose the hour. Arrow keys change the hour while this bar is focused.">
       <div className="timebar__controls">
-        <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(-1)} disabled={!meta.canStepBack} aria-label="Previous hour">
-          <Chevron dir="left" />
-        </button>
-        <span className="timebar__label num" aria-live="polite" tabIndex={0}>{hour ? formatHour(hour) : '—'}</span>
-        <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(1)} disabled={!meta.canStepForward} aria-label="Next hour">
-          <Chevron dir="right" />
-        </button>
+        <SourceSwitch />
+        {live ? (
+          <span className="timebar__label timebar__label--live num" aria-live="polite" tabIndex={0}>{hour ? `Today, ${formatHour(hour)}` : '—'}</span>
+        ) : (
+          <>
+            <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(-1)} disabled={!meta.canStepBack} aria-label="Previous hour">
+              <Chevron dir="left" />
+            </button>
+            <span className="timebar__label num" aria-live="polite" tabIndex={0}>{hour ? formatHour(hour) : '—'}</span>
+            <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(1)} disabled={!meta.canStepForward} aria-label="Next hour">
+              <Chevron dir="right" />
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="btn btn--primary timebar__play"
           onClick={actions.togglePlay}
           aria-pressed={state.playing}
-          title={state.playing ? 'Pause the time-lapse' : 'Play this day hour by hour'}
+          title={state.playing ? 'Pause the time-lapse' : live ? 'Replay a day from the test window, hour by hour' : 'Play this day hour by hour'}
         >
           <PlayIcon playing={state.playing} />
-          {state.playing ? 'Pause' : 'Play the day'}
+          {state.playing ? 'Pause' : live ? 'Replay a day' : 'Play the day'}
         </button>
-        <button type="button" className="btn btn--secondary timebar__now" onClick={actions.goNow} disabled={meta.isNow} aria-pressed={meta.isNow}>
-          Show my hour
-        </button>
+        {!live && (
+          <button type="button" className="btn btn--secondary timebar__now" onClick={actions.goNow} disabled={meta.isNow} aria-pressed={meta.isNow}>
+            Show my hour
+          </button>
+        )}
         <button
           type="button"
           className="btn btn--secondary list-toggle"
@@ -87,9 +126,9 @@ export function TimeBar() {
           Busiest
         </button>
       </div>
-      <ol className="hours" aria-label="Hours of this day">
+      <ol className="hours" aria-label={live ? 'Today: rides so far each hour, and the forecast for this hour' : 'Hours of this day'}>
         {hours.map((h) => {
-          const available = !bounds || isWithin(h, bounds.hour_min, bounds.hour_max)
+          const available = !live && (!bounds || isWithin(h, bounds.hour_min, bounds.hour_max))
           const current = h === hour
           return (
             <li key={h}>
@@ -98,7 +137,9 @@ export function TimeBar() {
                 type="button"
                 className="hours__tick"
                 data-current={current || undefined}
-                data-now={h === state.clockHour || undefined}
+                data-now={(!live && h === state.clockHour) || undefined}
+                data-live={live || undefined}
+                data-future={(live && hour !== null && h > hour) || undefined}
                 disabled={!available}
                 aria-current={current ? 'time' : undefined}
                 aria-label={formatHour(h)}

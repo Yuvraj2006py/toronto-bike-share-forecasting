@@ -34,3 +34,23 @@ export function readSideCollapsed(): boolean {
 export function writeSideCollapsed(value: boolean): void {
   writeBool(SIDE_KEY, value)
 }
+
+export type Source = 'live' | 'replay'
+const SOURCE_KEY = 'tbs.source'
+
+/** Live is the default; a visitor who switched to the replay keeps it for the session. */
+export function readSource(): Source {
+  try {
+    return sessionStorage.getItem(SOURCE_KEY) === 'replay' ? 'replay' : 'live'
+  } catch {
+    return 'live'
+  }
+}
+
+export function writeSource(value: Source): void {
+  try {
+    sessionStorage.setItem(SOURCE_KEY, value)
+  } catch {
+    // private mode — ignore
+  }
+}

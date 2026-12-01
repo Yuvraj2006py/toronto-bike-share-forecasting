@@ -27,10 +27,11 @@ function pathFor(points: SeriesPoint[], key: SeriesKey, yMax: number): string {
   return d
 }
 
-export function Sparkline({ series }: { series: SeriesPoint[] }) {
+export function Sparkline({ series, actualLabel = 'Actual' }: { series: SeriesPoint[]; actualLabel?: string }) {
   if (series.length < 2) return <p className="muted">Not enough history for a trend.</p>
   const hasBaseline = series.some((p) => p.baseline !== undefined && p.baseline !== null)
   const refKey: SeriesKey = hasBaseline ? 'baseline' : 'weekly_naive'
+  const hasRef = series.some((p) => (p[hasBaseline ? 'baseline' : 'weekly_naive'] ?? null) !== null)
   const refLabel = hasBaseline ? '4-week avg' : 'Last week'
   const values = series
     .flatMap((p) => [p.actual, p.gbm_pred, p[refKey] ?? null])
@@ -55,8 +56,8 @@ export function Sparkline({ series }: { series: SeriesPoint[] }) {
       </svg>
       <ul className="spark__key" aria-hidden="true">
         <li><i className="key key--gbm" />Model</li>
-        <li><i className="key key--actual" />Actual</li>
-        <li><i className="key key--weekly" />{refLabel}</li>
+        <li><i className="key key--actual" />{actualLabel}</li>
+        {hasRef && <li><i className="key key--weekly" />{refLabel}</li>}
       </ul>
     </figure>
   )

@@ -52,4 +52,8 @@ export const api = {
   day: (hour: string, signal?: AbortSignal) => getJson<DayResponse>(withHour('/api/day', hour), signal),
   station: (stationId: number, hour: string, signal?: AbortSignal) =>
     getJson<StationResponse>(withHour(`/api/station/${stationId}`, hour), signal),
+  live: (signal?: AbortSignal) => getJson<MapResponse>('/api/live', signal),
+  liveDay: (signal?: AbortSignal) => getJson<DayResponse>('/api/live/day', signal),
+  liveStation: (stationId: number, signal?: AbortSignal) =>
+    getJson<StationResponse>(`/api/live/station/${stationId}`, signal),
 }

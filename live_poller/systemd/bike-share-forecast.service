@@ -1,0 +1,15 @@
+[Unit]
+Description=Toronto Bike Share live forecast (departures from GBFS + v2026 one-hour model)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=poller
+Group=poller
+WorkingDirectory=/opt/bike-share-forecast
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/bike-share-forecast/.venv/bin/python -m src.live.forecast --live-dir /var/lib/bike-share-gbfs/live --model /opt/bike-share-forecast/models/v2026/gbm_full_poisson.joblib
+Nice=10
+MemoryMax=700M
+TimeoutStartSec=15min

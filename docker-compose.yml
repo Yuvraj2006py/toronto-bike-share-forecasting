@@ -5,9 +5,11 @@ services:
       dockerfile: Dockerfile.api
     volumes:
       - ./data/processed:/data/processed:ro
+      - ./data/live:/data/live:ro
       - ./models:/app/models:ro
     environment:
       APP_DATA_DIR: /data/processed/v2026/app
+      LIVE_DATA_DIR: /data/live
       CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173
     ports:
       - "8000:8000"

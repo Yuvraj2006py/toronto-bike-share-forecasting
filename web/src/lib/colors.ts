@@ -70,3 +70,7 @@ export function circleColorExpression(scaleMax: number): ExpressionSpecification
 export function circleRadiusExpression(scaleMax: number): ExpressionSpecification {
   return ['interpolate', ['linear'], predValue, 0, 3, scaleMax, 11]
 }
+
+/** Live stock rings: a station with no bikes, or no free docks (kept apart from the green demand ramp). */
+export const STOCK_EMPTY = '#c8442a'
+export const STOCK_FULL = '#2f5bd3'

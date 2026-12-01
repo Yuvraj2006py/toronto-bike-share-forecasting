@@ -5,8 +5,10 @@ departures. Click a station for the expected departures (GBM mean), the most lik
 median), the 4-week-average baseline, last week's count, what the model looked at, a 24-hour sparkline and
 the station's track record over the window.
 
-> Shows the **v2026 model** on the Aug–Sep 2026 test window, replayed onto your current America/Toronto
-> weekday and hour. It is not a live forecast yet (see the root `README.md` roadmap). Pointing the API at
+> Opens in **Live** mode: this hour's forecast from the GBFS poller (`/api/live`), refreshed every
+> minute, with bikes and docks right now and rings on empty or full stations. **Replay** shows the
+> v2026 model on the Aug–Sep 2026 test window, mapped onto your current America/Toronto weekday and
+> hour, with the "Play the day" time-lapse. Without poller data the app falls back to the replay. Pointing the API at
 > `data/processed` (`APP_DATA_DIR`) brings back the 2024 POC, and the UI adapts to either.
 
 ## Run
@@ -34,7 +36,8 @@ Point the proxy elsewhere with `VITE_API_PROXY=http://host:port npm run dev`.
 ## Layout
 
 ```text
-src/api/         API client for /api/health, /api/meta, /api/map, /api/day, /api/station/{id}
+src/api/         API client for /api/health, /api/meta, /api/map, /api/day, /api/station/{id},
+                 /api/live, /api/live/day, /api/live/station/{id}
 src/components/  map, time bar, station panel
 src/state/       app state
 src/lib/         helpers

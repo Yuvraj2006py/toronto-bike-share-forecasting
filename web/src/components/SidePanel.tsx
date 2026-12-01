@@ -115,7 +115,14 @@ function StationRows({ rows, scaleMax, onSelect }: {
               onClick={() => onSelect(f.properties.station_id)}
             >
               <span className="busiest__rank num" aria-hidden="true" />
-              <span className="busiest__name">{f.properties.name}</span>
+              <span className="busiest__name">
+                {f.properties.name}
+                {f.properties.bikes != null && (
+                  <span className="busiest__stock num" data-empty={f.properties.bikes === 0 || undefined}>
+                    {f.properties.bikes} bike{f.properties.bikes === 1 ? '' : 's'} now
+                  </span>
+                )}
+              </span>
               <span className="busiest__value num">{fmt(f.properties.gbm_pred)}</span>
               <span
                 className="busiest__meter"
@@ -205,13 +212,73 @@ export function BusiestList() {
         <StationRows rows={rows} scaleMax={meta.scaleMax} onSelect={(id) => actions.select(id, 'list')} />
       )}
       <p className="side__hint">
-        {query.trim() ? 'Ranked by expected departures.' : 'Select any dot for its forecast, recent rides and track record.'}
+        {query.trim()
+          ? 'Ranked by expected departures.'
+          : meta.isLive
+            ? 'Select any column for its bikes right now, forecast and recent rides.'
+            : 'Select any dot for its forecast, recent rides and track record.'}
       </p>
     </SideFrame>
   )
 }
 
+/** Live: what the station holds now and how full it is. */
+function StockNow({ now, capacity }: { now: NonNullable<StationResponse['now']>; capacity: number | null }) {
+  const total = capacity ?? now.bikes + now.docks
+  const share = total > 0 ? now.bikes / total : 0
+  const state = !now.renting ? 'closed' : now.bikes === 0 ? 'empty' : now.docks === 0 ? 'full' : 'ok'
+  const label = { closed: 'Not renting right now', empty: 'No bikes right now', full: 'No free docks right now', ok: 'Right now' }[state]
+  return (
+    <div className="stock" data-state={state}>
+      <p className="stock__label">{label}</p>
+      <p className="stock__counts num">
+        <strong>{now.bikes}</strong> bike{now.bikes === 1 ? '' : 's'} · <strong>{now.docks}</strong> free dock{now.docks === 1 ? '' : 's'}
+      </p>
+      <span className="stock__bar" aria-hidden="true">
+        <span style={{ inlineSize: `${Math.round(share * 100)}%` }} />
+      </span>
+    </div>
+  )
+}
+
+function LiveStationBody({ data }: { data: StationResponse }) {
+  const { predictions: p, lags, context: ctx, station } = data
+  return (
+    <>
+      {data.now && <StockNow now={data.now} capacity={station.capacity} />}
+      <div className="forecast">
+        <div className="figure">
+          <span className="figure__value num">{fmt(p.gbm_pred)}</span>
+          <span className="figure__label">bikes expected to leave, {formatHour(ctx.hour_ts)}</span>
+          {p.gbm_median !== undefined && (
+            <span className="figure__sub">
+              Most likely exact count <strong className="num">{fmt(p.gbm_median ?? null, 0)}</strong>
+            </span>
+          )}
+        </div>
+      </div>
+      <section className="block" aria-labelledby="spark-title">
+        <h3 id="spark-title">Last 24 hours</h3>
+        <Sparkline series={data.series} actualLabel="Estimated" />
+        <p className="side__hint">Rides here are estimated from the feed's bike counts (the City publishes real trips months later).</p>
+      </section>
+      <section className="block" aria-labelledby="inputs-title">
+        <h3 id="inputs-title">What the model looked at</h3>
+        <dl className="facts">
+          <div><dt>Previous hour</dt><dd className="num">{fmt(lags.lag_1h, 0)}</dd></div>
+          <div><dt>Same hour yesterday</dt><dd className="num">{fmt(lags.lag_24h, 0)}</dd></div>
+          <div><dt>Same hour last week</dt><dd className="num">{lags.lag_168h === null ? 'not yet' : fmt(lags.lag_168h, 0)}</dd></div>
+          <div><dt>24-hour average</dt><dd className="num">{fmt(lags.roll_mean_24h, 2)}</dd></div>
+          <div><dt>Weather forecast</dt><dd className="num">{tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}</dd></div>
+          <div><dt>Docks</dt><dd className="num">{station.capacity ?? 'n/a'}</dd></div>
+        </dl>
+      </section>
+    </>
+  )
+}
+
 function StationBody({ data, windowLabel }: { data: StationResponse; windowLabel: string }) {
+  if (data.live) return <LiveStationBody data={data} />
   const { predictions: p, lags, context: ctx, station } = data
   const hasBaseline = p.station_how_4w !== undefined
   const basePred = hasBaseline ? (p.station_how_4w ?? null) : p.weekly_naive

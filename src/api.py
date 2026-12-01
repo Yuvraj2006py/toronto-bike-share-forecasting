@@ -20,12 +20,15 @@ from pydantic import BaseModel, ConfigDict
 
 from src.app_data import TORONTO, resolve_demo_hour, to_toronto_local
 from src.app_store import AppStore, DataUnavailable, HourNotFound, StationNotFound
-from src.db import DATA_PROCESSED
+from src.db import DATA_PROCESSED, PROJECT_ROOT
+from src.live.store import LiveStationNotFound, LiveStore, LiveUnavailable
 
 Clock = Callable[[], datetime]
 
 # v2026 app data (python -m src.v2026.app_prep); APP_DATA_DIR=data/processed serves the 2024 POC.
 DEFAULT_DATA_DIR = DATA_PROCESSED / "v2026" / "app"
+# Live poller folder (station_status, station_information, derived/, forecast/); LIVE_DATA_DIR overrides.
+DEFAULT_LIVE_DIR = PROJECT_ROOT / "data" / "live"
 
 
 class Health(BaseModel):
@@ -157,12 +160,57 @@ def station_detail(
     return StationResponse(**payload)
 
 
+live_router = APIRouter(prefix="/api/live", tags=["live"])
+
+
+def _live(request: Request) -> LiveStore:
+    return request.app.state.live
+
+
+def _live_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    try:
+        return fn()
+    except LiveUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LiveStationNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class LiveMapResponse(MapResponse):
+    live: dict[str, Any]
+
+
+class LiveStationResponse(StationResponse):
+    now: dict[str, Any] | None = None
+    live: dict[str, Any]
+
+
+@live_router.get("")
+def live_map(request: Request) -> LiveMapResponse:
+    """Every station now: bikes and docks from the newest poll, and the forecast for this hour."""
+    return LiveMapResponse(**_live_call(_live(request).map_payload))
+
+
+@live_router.get("/day")
+def live_day(request: Request) -> DayResponse:
+    """Today so far: departures estimated from the poller and what the model expected, per hour."""
+    return DayResponse(**_live_call(_live(request).day_payload))
+
+
+@live_router.get("/station/{station_id}")
+def live_station(request: Request, station_id: Annotated[int, PathParam(ge=1)]) -> LiveStationResponse:
+    store = _live(request)
+    return LiveStationResponse(**_live_call(lambda: store.station_payload(station_id)))
+
+
 def _default_clock() -> datetime:
     return datetime.now(TORONTO)
 
 
-def create_app(data_dir: Path | None = None, clock: Clock = _default_clock) -> FastAPI:
+def create_app(data_dir: Path | None = None, clock: Clock = _default_clock,
+               live_dir: Path | None = None) -> FastAPI:
     directory = Path(data_dir or os.environ.get("APP_DATA_DIR", DEFAULT_DATA_DIR))
+    live_directory = Path(live_dir or os.environ.get("LIVE_DATA_DIR", DEFAULT_LIVE_DIR))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -179,6 +227,7 @@ def create_app(data_dir: Path | None = None, clock: Clock = _default_clock) -> F
     app.state.clock = clock
     app.state.store = None
     app.state.load_error = "data not loaded yet"
+    app.state.live = LiveStore(live_directory, now=lambda: clock().astimezone())
     origins = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://localhost:8080")
     app.add_middleware(
         CORSMiddleware,
@@ -187,6 +236,7 @@ def create_app(data_dir: Path | None = None, clock: Clock = _default_clock) -> F
         allow_headers=["*"],
     )
     app.include_router(router)
+    app.include_router(live_router)
     return app
 
 

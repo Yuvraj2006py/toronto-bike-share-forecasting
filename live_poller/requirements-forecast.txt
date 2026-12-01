@@ -1,0 +1,10 @@
+# Live forecast job on the poller VM (src/live/forecast.py).
+# scikit-learn must match the version that saved models/v2026/gbm_full_poisson.joblib.
+scikit-learn==1.8.0
+numpy>=2.1
+scipy>=1.14
+pandas>=2.2
+pyarrow>=14.0
+requests>=2.31
+holidays>=0.60
+joblib>=1.4

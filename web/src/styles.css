@@ -409,7 +409,7 @@ h3 { font-size: var(--t-sm); font-weight: 500; color: var(--ink); margin: 0 0 va
   .hours li { flex: 0 0 40px; scroll-snap-align: center; }
   .hours li .hours__text { visibility: visible; }
   .timebar .legend { width: 100%; justify-self: stretch; grid-column: 1; grid-row: auto; }
-  .list-toggle { display: inline-flex; }
+  .timebar .list-toggle { display: inline-flex; }
   .maplibregl-ctrl-bottom-left { display: none; }
 }
 
@@ -451,4 +451,69 @@ h3 { font-size: var(--t-sm); font-weight: 500; color: var(--ink); margin: 0 0 va
   .view-toggle { left: auto; right: var(--edge); bottom: calc(var(--dock-h) + var(--edge) + 8px); gap: 8px; padding: 4px; }
   .view-toggle button { min-width: 44px; min-height: 44px; }
   .map-tip { display: none; }
+}
+
+/* ---------- Live (GBFS poller + hourly live forecast) ---------- */
+.source-switch {
+  display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 3px; margin-right: var(--s-2);
+  border-radius: 99px; background: rgba(10, 10, 10, 0.06);
+}
+.source-switch button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 1px 12px 0;
+  border: 0; border-radius: 99px; background: none; color: var(--muted);
+  font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer;
+}
+.source-switch button:hover { color: var(--ink); }
+.source-switch button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(10, 10, 10, 0.12); }
+.source-switch__dot { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--muted); }
+.source-switch button[aria-pressed="true"] .source-switch__dot { background: #2fa35a; box-shadow: 0 0 0 3px color-mix(in oklab, #2fa35a 22%, transparent); }
+
+.live-badge {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 1px 8px 0;
+  border-radius: 99px; background: color-mix(in oklab, var(--lamp) 10%, transparent);
+  color: var(--lamp); font-size: var(--t-xs); font-weight: 500; white-space: nowrap; vertical-align: 1px;
+}
+.live-badge__dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+.live-badge[data-stale] { background: #fdf0d8; color: #8a5300; }
+@media (prefers-reduced-motion: no-preference) {
+  .live-badge:not([data-stale]) .live-badge__dot { animation: live-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes live-pulse { 50% { opacity: 0.35; } }
+
+.context__stock { display: block; margin-top: 2px; color: var(--muted); }
+.context__warm {
+  font-size: var(--t-xs); color: #7a4b00; background: #fdf3e1; border-radius: 8px; padding: 6px 10px 5px; line-height: 1.45;
+}
+
+.stock { display: grid; gap: 4px; padding: var(--s-3); border-radius: 10px; background: rgba(10, 10, 10, 0.04); }
+.stock__label { font-size: var(--t-xs); color: var(--muted); font-weight: 500; }
+.stock__counts { font-size: var(--t-md); }
+.stock__counts strong { font-weight: 600; font-size: var(--t-lg); }
+.stock__bar { display: block; block-size: 6px; border-radius: 99px; background: rgba(10, 10, 10, 0.1); overflow: hidden; }
+.stock__bar span { display: block; block-size: 100%; border-radius: inherit; background: var(--lamp); }
+.stock[data-state="empty"] .stock__label { color: #c8442a; }
+.stock[data-state="full"] .stock__label { color: #2f5bd3; }
+
+.busiest__name { display: grid; }
+.busiest__stock { font-size: 11px; color: var(--muted); }
+.busiest__stock[data-empty] { color: #c8442a; }
+.map-tip__stock { font-size: var(--t-xs); color: var(--muted); }
+.map-tip__stock[data-empty] { color: #c8442a; }
+.map-tip__stock[data-full] { color: #2f5bd3; }
+
+.legend__stock { display: flex; gap: var(--s-3); font-size: 11px; color: var(--muted); margin-top: 2px; }
+.legend__stock span { display: inline-flex; align-items: center; gap: 5px; }
+.legend__stock i { inline-size: 9px; block-size: 9px; border-radius: 50%; border: 2px solid; }
+
+.hours__tick[data-live]:disabled { opacity: 1; }
+.hours__tick[data-future] .hours__bar { background: rgba(10, 10, 10, 0.05); }
+
+@media (max-width: 640px) {
+  .source-switch { margin-right: 0; }
+  .source-switch button { min-height: 40px; }
+  .live-badge { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  /* live: the hour is already the card's headline; give the row to the switch and the buttons */
+  .timebar__label--live { display: none; }
 }

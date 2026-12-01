@@ -49,6 +49,10 @@ a scrolling marketing page.
 >   the answer and list in a sheet that scrolls as one. Tabs are 44px tall.
 > - **Motion:** the rider panel is the hero (`data-enter`); its h1 rises whole
 >   (`data-enter-whole`) because React rewrites the sentence when data lands.
+> - **Audit fixes (same day, `SKILLS_AUDIT.md`):** 44px map hit targets, contrast-checked chance
+>   colours, a resizable phone sheet, dark appearance (rider views; Explore stays light), rem type,
+>   Reduce Transparency. A later gate run caught and fixed two FAILs (the dark button's contrast, a
+>   sticky grabber covering the list); the same 5 structure FAILs stay open.
 > - **Gate** (new build, `--primary "Use my location"`): `GATE: OPEN 5` after three rounds.
 >   Fixed: credit wall (one short credit line), off-grid badge. Open: `section-height` and four
 >   `container-edges` (64–120px page margins, `.wrap` sections, `#root` outside header/main/footer):

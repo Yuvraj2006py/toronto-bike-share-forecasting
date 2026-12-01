@@ -77,10 +77,11 @@ export interface FloatingPanel {
 /** Returns [ref for the panel element, panel state]. Kept apart so render never reads the ref. */
 export function useFloatingPanel<T extends HTMLElement>(
   key: string,
-  opts: { sheet?: boolean } = {},
+  opts: { sheet?: boolean; desktopQuery?: string; float?: boolean } = {},
 ): [RefObject<T | null>, FloatingPanel] {
-  const desktop = useMediaQuery(DESKTOP_QUERY)
-  const mode: FloatingPanel['mode'] = desktop ? 'float' : opts.sheet ? 'sheet' : 'fixed'
+  // desktopQuery: where the panel stops being a phone sheet; float: false keeps it in place there
+  const desktop = useMediaQuery(opts.desktopQuery ?? DESKTOP_QUERY)
+  const mode: FloatingPanel['mode'] = desktop ? (opts.float === false ? 'fixed' : 'float') : opts.sheet ? 'sheet' : 'fixed'
   const ref = useRef<T | null>(null)
   const [offset, setOffset] = useState<Offset>(() => readOffset(key))
   const [sheetH, setSheetH] = useState<number>(SNAPS[1])

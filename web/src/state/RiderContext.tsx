@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import type { OutlookResponse } from '../api/types'
 import type { LatLon } from '../lib/rider'
+import { usePolling } from '../lib/usePolling'
 
 export type RiderMode = 'near' | 'dropoff'
 export type LocStatus = 'idle' | 'asking' | 'ok' | 'denied' | 'unavailable'
@@ -43,6 +44,30 @@ interface RiderValue {
 const RiderContext = createContext<RiderValue | null>(null)
 const REFRESH_MS = 60_000
 const PINS_KEY = 'tbs.pins'
+const LAST_KEY = 'tbs.outlook'
+const LAST_MAX_AGE_MS = 30 * 60_000
+
+/** The last outlook seen on this device, so the map has stations the moment it opens (its live
+ *  badge shows how old it is until the fresh one lands). Older than 30 minutes is no help. */
+function readLast(): OutlookResponse | null {
+  try {
+    const raw = localStorage.getItem(LAST_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw) as OutlookResponse
+    const polled = Date.parse(data.live?.polled_at_utc ?? '')
+    return Number.isFinite(polled) && Date.now() - polled < LAST_MAX_AGE_MS ? data : null
+  } catch {
+    return null
+  }
+}
+
+function writeLast(data: OutlookResponse) {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify(data))
+  } catch {
+    // full or private: the next visit just waits for the network
+  }
+}
 
 function readPins(): number[] {
   try {
@@ -63,7 +88,7 @@ function readAtParam(name: 'at' | 'to' = 'at'): LatLon | null {
 }
 
 export function RiderProvider({ mode, children }: { mode: RiderMode; children: ReactNode }) {
-  const [outlook, setOutlook] = useState<OutlookResponse | null>(null)
+  const [outlook, setOutlook] = useState<OutlookResponse | null>(readLast)
   const [error, setError] = useState<ApiError | null>(null)
   const [loading, setLoading] = useState(true)
   const [nonce, setNonce] = useState(0)
@@ -78,34 +103,21 @@ export function RiderProvider({ mode, children }: { mode: RiderMode; children: R
   const watchRef = useRef<number | null>(null)
 
   // The outlook: now and every minute while the page is visible.
-  useEffect(() => {
-    let controller = new AbortController()
-    const load = () => {
-      controller.abort()
-      controller = new AbortController()
-      setLoading(true)
-      api
-        .outlook(controller.signal)
-        .then((data) => {
-          setOutlook(data)
-          setError(null)
-        })
-        .catch((e: unknown) => {
-          if (e instanceof DOMException && e.name === 'AbortError') return
-          setError(e instanceof ApiError ? e : new ApiError('server', String(e)))
-        })
-        .finally(() => setLoading(false))
-    }
-    load()
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && load(), REFRESH_MS)
-    const onVisible = () => document.visibilityState === 'visible' && load()
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [nonce])
+  usePolling((signal) => {
+    setLoading(true)
+    api
+      .outlook(signal)
+      .then((data) => {
+        setOutlook(data)
+        setError(null)
+        writeLast(data)
+      })
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === 'AbortError') return
+        setError(e instanceof ApiError ? e : new ApiError('server', String(e)))
+      })
+      .finally(() => setLoading(false))
+  }, REFRESH_MS, true, nonce)
 
   useEffect(() => () => {
     if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current)

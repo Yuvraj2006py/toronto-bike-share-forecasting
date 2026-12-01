@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,6 +74,8 @@ class LiveStore:
         self.dir = Path(live_dir)
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._cache: dict[str, _Cached] = {}
+        self._outlook_lock = threading.Lock()
+        self._outlook_thread: threading.Thread | None = None
 
     # ---------- cached file reads ----------
 
@@ -202,14 +205,14 @@ class LiveStore:
         """Chance of a bike / a free dock in 15, 30, 60 min for every renting station, from the newest
         poll and this hour's departure and arrival forecasts. Recomputed when either changes (~0.7 s)."""
         status, _ = self.status_now()
-        fc, _ = self.forecast()
-        keys = tuple(self._cache[k].key for k in ("status", "fc") if k in self._cache)
+        forecast, _ = self.forecast()
+        keys = tuple(self._cache[k].key for k in ("status", "forecast") if k in self._cache)
         hit = self._cache.get("avail")
         if hit is None or hit.key != keys:
-            if fc is None or "arr_pred" not in fc.columns:
+            if forecast is None or "arr_pred" not in forecast.columns:
                 table = pd.DataFrame()
             else:
-                rates = pd.DataFrame({"dep_rate": fc["gbm_pred"], "arr_rate": fc["arr_pred"]})
+                rates = pd.DataFrame({"dep_rate": forecast["gbm_pred"], "arr_rate": forecast["arr_pred"]})
                 table = outlook_table(status, rates)
             hit = _Cached(keys, table)
             self._cache["avail"] = hit
@@ -218,25 +221,25 @@ class LiveStore:
     def _build_map(self) -> dict[str, Any]:
         info = self.stations()
         status, _ = self.status_now()
-        fc, summary = self.forecast()
+        forecast, summary = self.forecast()
         ids = info.index
-        st = status.reindex(ids)
-        f = fc.reindex(ids) if fc is not None else None
-        av = self.availability()
-        av = av.reindex(ids) if not av.empty else None
-        has_arr = f is not None and "arr_pred" in f.columns
+        status_by_id = status.reindex(ids)
+        forecast_by_id = forecast.reindex(ids) if forecast is not None else None
+        outlook = self.availability()
+        outlook = outlook.reindex(ids) if not outlook.empty else None
+        has_arr = forecast_by_id is not None and "arr_pred" in forecast_by_id.columns
         features = []
         for sid, row in info.iterrows():
-            s = st.loc[sid]
-            pred = None if f is None else _r(f.at[sid, "gbm_pred"])
-            med = None if f is None else _r(f.at[sid, "gbm_median"], 0)
-            extra: dict[str, Any] = {"arr_pred": _r(f.at[sid, "arr_pred"])} if has_arr else {}
-            if av is not None:
+            now = status_by_id.loc[sid]
+            pred = None if forecast_by_id is None else _r(forecast_by_id.at[sid, "gbm_pred"])
+            med = None if forecast_by_id is None else _r(forecast_by_id.at[sid, "gbm_median"], 0)
+            extra: dict[str, Any] = {"arr_pred": _r(forecast_by_id.at[sid, "arr_pred"])} if has_arr else {}
+            if outlook is not None:
                 extra.update({
-                    "p_bike_15": _r(av.at[sid, "p_bike_15"], 3),
-                    "p_bike_30": _r(av.at[sid, "p_bike_30"], 3),
-                    "p_dock_30": _r(av.at[sid, "p_dock_30"], 3),
-                    "exp_bikes_60": _r(av.at[sid, "expected_bikes_60"], 1),
+                    "p_bike_15": _r(outlook.at[sid, "p_bike_15"], 3),
+                    "p_bike_30": _r(outlook.at[sid, "p_bike_30"], 3),
+                    "p_dock_30": _r(outlook.at[sid, "p_dock_30"], 3),
+                    "exp_bikes_60": _r(outlook.at[sid, "expected_bikes_60"], 1),
                 })
             features.append({
                 "type": "Feature",
@@ -248,10 +251,10 @@ class LiveStore:
                     "gbm_pred": pred,
                     "gbm_median": med,
                     "actual": None,
-                    "bikes": None if pd.isna(s["bikes"]) else int(s["bikes"]),
-                    "docks": None if pd.isna(s["docks"]) else int(s["docks"]),
+                    "bikes": None if pd.isna(now["bikes"]) else int(now["bikes"]),
+                    "docks": None if pd.isna(now["docks"]) else int(now["docks"]),
                     "capacity": None if pd.isna(row["capacity"]) else int(row["capacity"]),
-                    "renting": bool(s["renting"]) if not pd.isna(s["renting"]) else False,
+                    "renting": bool(now["renting"]) if not pd.isna(now["renting"]) else False,
                     **extra,
                 },
             })
@@ -307,8 +310,8 @@ class LiveStore:
             raise LiveStationNotFound(f"station {station_id} is not in the live feed")
         geo = info.loc[station_id]
         status, polled = self.status_now()
-        fc, summary = self.forecast()
-        frow = fc.loc[station_id] if fc is not None and station_id in fc.index else None
+        forecast, summary = self.forecast()
+        forecast_row = forecast.loc[station_id] if forecast is not None and station_id in forecast.index else None
         ctx = self._context(summary)
         hour = pd.Timestamp(ctx["hour_ts"])
         start = hour - pd.Timedelta(hours=SERIES_HOURS - 1)
@@ -330,7 +333,7 @@ class LiveStore:
             for t in pd.date_range(start, hour, freq="h")
         ]
         s = status.loc[station_id] if station_id in status.index else None
-        lag = (lambda c: None if frow is None else _r(frow.get(c)))
+        lag = (lambda c: None if forecast_row is None else _r(forecast_row.get(c)))
         return {
             "station": {
                 "station_id": int(station_id),
@@ -344,7 +347,7 @@ class LiveStore:
                 "actual": None,
                 "weekly_naive": None,
                 "gbm_pred": lag("gbm_pred"),
-                "gbm_median": None if frow is None else _r(frow.get("gbm_median"), 0),
+                "gbm_median": None if forecast_row is None else _r(forecast_row.get("gbm_median"), 0),
             },
             "accuracy": None,
             "lags": {c: lag(c) for c in ("lag_1h", "lag_24h", "lag_168h", "roll_mean_24h")},
@@ -353,10 +356,10 @@ class LiveStore:
                 "bikes": int(s["bikes"]), "docks": int(s["docks"]), "renting": bool(s["renting"]),
                 "polled_at_utc": polled.isoformat(),
             },
-            "flow": None if frow is None or "arr_pred" not in frow.index else {
-                "departures": _r(frow.get("gbm_pred")),
-                "arrivals": _r(frow.get("arr_pred")),
-                "net": _r(float(frow.get("arr_pred")) - float(frow.get("gbm_pred"))),
+            "flow": None if forecast_row is None or "arr_pred" not in forecast_row.index else {
+                "departures": _r(forecast_row.get("gbm_pred")),
+                "arrivals": _r(forecast_row.get("arr_pred")),
+                "net": _r(float(forecast_row.get("arr_pred")) - float(forecast_row.get("gbm_pred"))),
             },
             "availability": self._station_availability(station_id),
             "live": self.live_block(),
@@ -365,43 +368,86 @@ class LiveStore:
     def outlook_payload(self) -> dict[str, Any]:
         """Every station: where it is, what it holds now, and the chance of a bike / a free dock at
         5, 10, ... 60 minutes. The rider app reads these at the person's own walking time, on the phone,
-        so their location never reaches the server. Cached until a new poll or forecast lands."""
-        info = self.stations()
-        status, _ = self.status_now()
-        fc, summary = self.forecast()
-        keys = tuple(self._cache[k].key for k in ("info", "status", "fc") if k in self._cache)
+        so their location never reaches the server.
+
+        Rebuilding takes about 2 s (one chain per station) and every minute's poll makes it stale, so
+        nobody waits for it: once an outlook exists, a newer poll or forecast is rebuilt in one
+        background thread while requests keep getting the previous one (at most a poll behind).
+        Only the very first build is synchronous, and concurrent first requests share it."""
+        keys = self._outlook_keys()
         hit = self._cache.get("outlook")
-        if hit is None or hit.key != keys:
-            have_rates = fc is not None and "arr_pred" in fc.columns
-            rows = []
-            for sid, geo in info.iterrows():
-                if sid not in status.index:
-                    continue
-                s = status.loc[sid]
-                row: dict[str, Any] = {
-                    "id": int(sid), "name": str(geo["name"]),
-                    "lat": round(float(geo["lat"]), 6), "lon": round(float(geo["lon"]), 6),
-                    "bikes": int(s["bikes"]), "ebikes": int(s["ebikes"]), "docks": int(s["docks"]),
-                    "renting": bool(s["renting"]), "p_bike": None, "p_dock": None, "trend": None,
-                }
-                if have_rates and sid in fc.index and bool(s["renting"]):
-                    d, a = fc.at[sid, "gbm_pred"], fc.at[sid, "arr_pred"]
-                    if not (pd.isna(d) or pd.isna(a)):
-                        pb, pdk = outlook_grid(int(s["bikes"]), int(s["docks"]), float(d), float(a))
-                        row["p_bike"] = [round(v, 3) for v in pb]
-                        row["p_dock"] = [round(v, 3) for v in pdk]
-                        row["trend"] = round(float(a) - float(d), 2)  # bikes per hour: + filling, - emptying
-                rows.append(row)
-            hit = _Cached(keys, {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS,
-                                 "forecast_hour": summary.get("hour_ts"), "stations": rows})
-            self._cache["outlook"] = hit
+        if hit is None:
+            with self._outlook_lock:
+                hit = self._cache.get("outlook")
+                if hit is None:
+                    hit = self._build_outlook()
+                    self._cache["outlook"] = hit
+        elif hit.key != keys:
+            self._refresh_outlook_async()
         return {**hit.value, "live": self.live_block()}
 
+    def warm(self) -> None:
+        """Build the first outlook ahead of the first visitor (the API calls this at startup)."""
+        try:
+            self.outlook_payload()
+        except LiveUnavailable:
+            pass
+
+    def _outlook_keys(self) -> tuple:
+        self.stations(), self.status_now(), self.forecast()
+        return tuple(self._cache[k].key for k in ("info", "status", "fc") if k in self._cache)
+
+    def _refresh_outlook_async(self) -> None:
+        if not self._outlook_lock.acquire(blocking=False):
+            return  # a rebuild is already running
+        def run() -> None:
+            try:
+                fresh = self._build_outlook()
+                current = self._cache.get("outlook")
+                if current is None or current.key != fresh.key:
+                    self._cache["outlook"] = fresh
+            except Exception as exc:  # noqa: BLE001 — keep serving the previous outlook
+                print(f"[live] outlook rebuild failed: {type(exc).__name__}: {exc}")
+            finally:
+                self._outlook_lock.release()
+        self._outlook_thread = threading.Thread(target=run, name="outlook-rebuild", daemon=True)
+        self._outlook_thread.start()
+
+    def _build_outlook(self) -> _Cached:
+        info = self.stations()
+        status, polled = self.status_now()
+        forecast, summary = self.forecast()
+        keys = self._outlook_keys()
+        have_rates = forecast is not None and "arr_pred" in forecast.columns
+        rows = []
+        for sid, geo in info.iterrows():
+            if sid not in status.index:
+                continue
+            now = status.loc[sid]
+            row: dict[str, Any] = {
+                "id": int(sid), "name": str(geo["name"]),
+                "lat": round(float(geo["lat"]), 6), "lon": round(float(geo["lon"]), 6),
+                "bikes": int(now["bikes"]), "ebikes": int(now["ebikes"]), "docks": int(now["docks"]),
+                "renting": bool(now["renting"]), "p_bike": None, "p_dock": None, "trend": None,
+            }
+            if have_rates and sid in forecast.index and bool(now["renting"]):
+                departures, arrivals = forecast.at[sid, "gbm_pred"], forecast.at[sid, "arr_pred"]
+                if not (pd.isna(departures) or pd.isna(arrivals)):
+                    pb, pdk = outlook_grid(int(now["bikes"]), int(now["docks"]), float(departures), float(arrivals))
+                    row["p_bike"] = [round(v, 3) for v in pb]
+                    row["p_dock"] = [round(v, 3) for v in pdk]
+                    # bikes per hour: + filling, - emptying
+                    row["trend"] = round(float(arrivals) - float(departures), 2)
+            rows.append(row)
+        return _Cached(keys, {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS,
+                              "forecast_hour": summary.get("hour_ts"),
+                              "as_of_utc": polled.isoformat(), "stations": rows})
+
     def _station_availability(self, station_id: int) -> list[dict[str, Any]] | None:
-        av = self.availability()
-        if av.empty or station_id not in av.index:
+        outlook = self.availability()
+        if outlook.empty or station_id not in outlook.index:
             return None
-        r = av.loc[station_id]
+        r = outlook.loc[station_id]
         return [
             {"minutes": h, "p_bike": _r(r[f"p_bike_{h}"], 3), "p_dock": _r(r[f"p_dock_{h}"], 3),
              "expected_bikes": _r(r[f"expected_bikes_{h}"], 1),

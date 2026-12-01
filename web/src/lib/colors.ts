@@ -79,8 +79,8 @@ export const STOCK_FULL = '#2f5bd3'
  *  greens; the percentage is always printed beside it, so colour is never the only cue. */
 export const CHANCE_COLORS = {
   sure: '#1f6b3a',
-  likely: '#6aa47e',
+  likely: '#4f8c63',
   risky: '#c27c12',
   unlikely: '#c8442a',
-  none: '#b9b9b9',
+  none: '#8f8f8f',  // drawn as a hollow ring, not a fill
 } as const

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import type { DayResponse, MapResponse, MetaResponse, StationFeature, StationResponse } from '../api/types'
 import { canStep, nextInDay, stepHour } from '../lib/hour'
+import { usePolling } from '../lib/usePolling'
 import {
   readContextCollapsed,
   readSideCollapsed,
@@ -205,46 +206,26 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
   }, [request, remember, source])
 
   // Live: the newest snapshot and forecast now and every minute, plus today's curve.
-  useEffect(() => {
-    if (source !== 'live') return
-    let controller = new AbortController()
-    const load = () => {
-      controller.abort()
-      controller = new AbortController()
-      const signal = controller.signal
-      setLive({ status: 'loading', previous: liveRef.current })
-      api
-        .live(signal)
-        .then((data) => {
-          liveRef.current = data
-          setLive({ status: 'ready', data })
-        })
-        .catch((error: unknown) => {
-          if (isAbort(error)) return
-          const err = toApiError(error)
-          // no poller data behind this API (e.g. a replay-only deploy): show the replay instead
-          if (err.kind === 'not-prepared' && liveRef.current === null) {
-            setSourceState('replay')
-            return
-          }
-          setLive({ status: 'error', error: err, previous: liveRef.current })
-        })
-      api.liveDay(signal).then(setLiveDay).catch(() => undefined)
-    }
-    load()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') load()
-    }, LIVE_REFRESH_MS)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') load()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [source, request.nonce])
+  usePolling((signal) => {
+    setLive({ status: 'loading', previous: liveRef.current })
+    api
+      .live(signal)
+      .then((data) => {
+        liveRef.current = data
+        setLive({ status: 'ready', data })
+      })
+      .catch((error: unknown) => {
+        if (isAbort(error)) return
+        const err = toApiError(error)
+        // no poller data behind this API (e.g. a replay-only deploy): show the replay instead
+        if (err.kind === 'not-prepared' && liveRef.current === null) {
+          setSourceState('replay')
+          return
+        }
+        setLive({ status: 'error', error: err, previous: liveRef.current })
+      })
+    api.liveDay(signal).then(setLiveDay).catch(() => undefined)
+  }, LIVE_REFRESH_MS, source === 'live', request.nonce)
 
   const isLive = source === 'live'
   const view = isLive ? live : map

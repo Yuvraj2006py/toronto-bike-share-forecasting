@@ -3,7 +3,7 @@ export type View = 'near' | 'dropoff' | 'explore'
 const VIEWS: { id: View; label: string }[] = [
   { id: 'near', label: 'Get a bike' },
   { id: 'dropoff', label: 'Drop off' },
-  { id: 'explore', label: 'Explore the city' },
+  { id: 'explore', label: 'Explore' },
 ]
 
 export function TopBar({ view, onView }: { view: View; onView: (v: View) => void }) {

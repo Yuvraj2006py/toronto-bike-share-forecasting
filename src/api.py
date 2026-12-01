@@ -7,6 +7,7 @@ Run from project root (after `python -m src.v2026.app_prep`):
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -199,6 +200,7 @@ class OutlookResponse(BaseModel):
     step_min: int
     steps: int
     forecast_hour: str | None
+    as_of_utc: str | None = None
     stations: list[dict[str, Any]]
     live: dict[str, Any]
 
@@ -240,6 +242,8 @@ def create_app(data_dir: Path | None = None, clock: Clock = _default_clock,
             app.state.store = None
             app.state.load_error = str(exc)
             print(f"[api] data unavailable: {exc}")
+        # the rider outlook takes ~2 s to build: do the first one before anyone asks
+        threading.Thread(target=app.state.live.warm, name="outlook-warm", daemon=True).start()
         yield
 
     app = FastAPI(title="Toronto Bike Share demand map", version="1.0.0", lifespan=lifespan)

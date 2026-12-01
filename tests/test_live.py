@@ -194,3 +194,31 @@ def test_station_name_parses_gbfs_v3_list():
     assert station_name("[{'text': \"Strachan Ave / Princes' Blvd\", 'language': 'en'}]") == \
         "Strachan Ave / Princes' Blvd"
     assert station_name("Bay St / Queen St") == "Bay St / Queen St"
+
+
+def test_outlook_is_rebuilt_in_the_background_after_a_new_poll(live_dir, tiny_model, tiny_arrivals_model):
+    from src.live.store import LiveStore
+
+    fc.run(live_dir, pd.Timestamp("2026-11-30 14:00"), tiny_model,
+           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0},
+           arrivals_model_path=tiny_arrivals_model)
+    store = LiveStore(live_dir, now=lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc))
+    first = store.outlook_payload()
+    bikes = {s["id"]: s["bikes"] for s in first["stations"]}
+
+    # a new poll lands: 7000 now holds 0 bikes
+    day = live_dir / "station_status" / "date=2026-11-30"
+    pd.DataFrame([
+        {"poll_ts_utc": "2026-11-30T20:00:05.000000Z", "station_id": "7000", "num_vehicles_available": 0,
+         "num_docks_available": 47, "is_renting": True, "is_installed": True},
+        {"poll_ts_utc": "2026-11-30T20:00:05.000000Z", "station_id": "7001", "num_vehicles_available": 3,
+         "num_docks_available": 16, "is_renting": True, "is_installed": True},
+    ]).to_parquet(day / "poll_20261130T200005Z.parquet")
+
+    stale = store.outlook_payload()  # served at once from the previous build
+    assert {s["id"]: s["bikes"] for s in stale["stations"]} == bikes
+    assert store._outlook_thread is not None
+    store._outlook_thread.join(timeout=30)
+    fresh = store.outlook_payload()
+    assert {s["id"]: s["bikes"] for s in fresh["stations"]}[7000] == 0
+    assert fresh["as_of_utc"].startswith("2026-11-30T20:00:05")

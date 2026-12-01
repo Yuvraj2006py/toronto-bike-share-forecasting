@@ -5,6 +5,8 @@ import { chanceAt, confidence, fmtMin, fmtPct, shortName, trendWord, walkMinutes
 import { useRider } from '../../state/RiderContext'
 import type { RiderPlan } from '../../state/useRiderPlan'
 import { useRiderPlan } from '../../state/useRiderPlan'
+import { useFloatingPanel } from '../../lib/useFloatingPanel'
+import { Grip } from '../Grip'
 import { LiveBadge } from '../LiveBadge'
 
 const clockIn = (minutes: number) =>
@@ -315,12 +317,18 @@ export function RiderPanel() {
   const { mode, state } = useRider()
   const plan = useRiderPlan()
   const selected = state.selected !== null ? plan.byId.get(state.selected) ?? null : null
+  // phone: a bottom sheet with a grabber and three heights (pull it down to see more map)
+  const [panelRef, panel] = useFloatingPanel<HTMLElement>('rider', { sheet: true, desktopQuery: '(min-width: 900px)', float: false })
   return (
-    <section className="hero rider-panel panel" data-enter aria-labelledby="rider-answer" data-loading={(state.loading && !state.outlook) || undefined}>
-      <div className="rider-panel__body">
-        {selected ? <StationSheet s={selected} plan={plan} /> : mode === 'dropoff' ? <DropPanel plan={plan} /> : <NearPanel plan={plan} />}
+    <section ref={panelRef} style={panel.style} data-mode={panel.mode} className="hero rider-panel panel" data-enter
+      aria-labelledby="rider-answer" data-loading={(state.loading && !state.outlook) || undefined}>
+      {panel.mode === 'sheet' && <div className="rider-grab"><Grip panel={panel} label="the station list" /></div>}
+      <div className="rider-panel__scroll">
+        <div className="rider-panel__body">
+          {selected ? <StationSheet s={selected} plan={plan} /> : mode === 'dropoff' ? <DropPanel plan={plan} /> : <NearPanel plan={plan} />}
+        </div>
+        <Footer />
       </div>
-      <Footer />
     </section>
   )
 }

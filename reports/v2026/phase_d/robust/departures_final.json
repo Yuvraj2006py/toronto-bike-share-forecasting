@@ -1,0 +1,20 @@
+{
+  "target": "departures",
+  "rows": 20080829,
+  "masked": {
+    "no_lag_168h": 4015975,
+    "one_day_only": 2008216,
+    "no_lag_24h": 1005114
+  },
+  "mask": {
+    "short": 0.2,
+    "day_only": 0.1,
+    "no_day": 0.05
+  },
+  "trees": 500,
+  "lr": 0.05,
+  "leaves": 63,
+  "through": "2026-09-30",
+  "model": "models/v2026/gbm_full_poisson_robust.joblib",
+  "seconds": 748
+}

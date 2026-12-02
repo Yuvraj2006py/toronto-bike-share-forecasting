@@ -58,8 +58,9 @@ see `reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md`.
 
 ## The forecast
 
-- Model: `models/v2026/gbm_full_poisson.joblib` (500 trees, lr 0.05, 63 leaves; trained through
-  Jul 2026). Features are built exactly as in `sql/v2026/03_features.sql` (DuckDB day-of-week,
+- Model: `models/v2026/gbm_full_poisson.joblib` (500 trees, lr 0.05, 63 leaves; since 2026-12-02
+  the robust retrain: trained through Sep 2026 with history masked in some rows, see
+  `ROBUST_RETRAIN.md`). Features are built exactly as in `sql/v2026/03_features.sql` (DuckDB day-of-week,
   Sunday = 0; Ontario holidays; rolling windows over [T−24h, T−1h] / [T−168h, T−1h], skipping missing hours).
 - Weather: Open-Meteo forecast for the hour (same point as training). The 1-hour model barely uses
   it (Phase C weather check); if the call fails it predicts without weather.
@@ -67,7 +68,9 @@ see `reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md`.
   under `forecast/history/`, and scores the last 24 forecasts against their estimated departures.
 - Memory: about 370 MB peak for 48 h of snapshots (raw minute files are read in batches of 120).
 
-**Warm-up.** Training required `lag_168h` (`score_ok`), so the model never saw it missing. With
+**Warm-up (fixed 2026-12-02 by the robust retrain, `ROBUST_RETRAIN.md`: the last 24 h now read
+−1% for departures and −3% for arrivals instead of about −30%).** The history below is for the
+July model. Training required `lag_168h` (`score_ok`), so the model never saw it missing. With
 one day of live history the forecast reads low: on Nov 30 (06:00–22:00) it expected 12,400 rides
 against 18,000 estimated (−31%; 8 AM 758 vs 1,876). MAE was 0.70 per station-hour (mean 0.98).
 On the 2,140 rows that did have last week's value it beat "same hour last week" (0.48 vs 0.56).
@@ -93,7 +96,7 @@ has no poller data (`/api/live` 503) the map falls back to the replay.
 ## Next
 
 1. Validate the estimator against the Nov–Dec 2026 trip files once published.
-2. Retrain on data through Sep 2026 (and with `lag_168h` sometimes missing, so warm-ups after a
-   poller outage degrade gracefully).
+2. ~~Retrain on data through Sep 2026 with `lag_168h` sometimes missing~~ done 2026-12-02
+   (`ROBUST_RETRAIN.md`).
 3. Use the live inventory to flag empty-station hours (censored demand) in training.
 4. Public deploy (Phase D step 4): API on the VM reading `/var/lib/bike-share-gbfs/live` directly.

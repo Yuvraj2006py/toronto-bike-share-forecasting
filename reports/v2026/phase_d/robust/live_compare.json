@@ -1,0 +1,64 @@
+{
+  "all": {
+    "rows": 33404,
+    "hours": 31,
+    "departures_estimated": 26661.118644067796,
+    "departures_old_mae": 0.5906234414326582,
+    "departures_old_bias_pct": -31.22646751957931,
+    "departures_new_mae": 0.5846993320500918,
+    "departures_new_bias_pct": -17.884915367529867,
+    "arrivals_estimated": 25193.983050847455,
+    "arrivals_old_mae": 0.5587560936545348,
+    "arrivals_old_bias_pct": -30.65681016768082,
+    "arrivals_new_mae": 0.5567003111859178,
+    "arrivals_new_bias_pct": -17.73636032564738
+  },
+  "with_lag_168h": {
+    "rows": 0,
+    "hours": 0
+  },
+  "without_lag_168h": {
+    "rows": 33404,
+    "hours": 31,
+    "departures_estimated": 26661.118644067796,
+    "departures_old_mae": 0.5906234414326582,
+    "departures_old_bias_pct": -31.22646751957931,
+    "departures_new_mae": 0.5846993320500918,
+    "departures_new_bias_pct": -17.884915367529867,
+    "arrivals_estimated": 25193.983050847455,
+    "arrivals_old_mae": 0.5587560936545348,
+    "arrivals_old_bias_pct": -30.65681016768082,
+    "arrivals_new_mae": 0.5567003111859178,
+    "arrivals_new_bias_pct": -17.73636032564738
+  },
+  "by_day": {
+    "2026-11-30": {
+      "rows": 19398,
+      "hours": 18,
+      "departures_estimated": 18313.728813559323,
+      "departures_old_mae": 0.6910742489453829,
+      "departures_old_bias_pct": -33.32556940463723,
+      "departures_new_mae": 0.685067441721764,
+      "departures_new_bias_pct": -22.806945768856544,
+      "arrivals_estimated": 17638.457627118645,
+      "arrivals_old_mae": 0.6640150270551052,
+      "arrivals_old_bias_pct": -32.42680674969052,
+      "arrivals_new_mae": 0.6644937368958087,
+      "arrivals_new_bias_pct": -23.092211937870626
+    },
+    "2026-12-01": {
+      "rows": 14006,
+      "hours": 13,
+      "departures_estimated": 8347.389830508475,
+      "departures_old_mae": 0.45150129634256575,
+      "departures_old_bias_pct": -26.62114975491947,
+      "departures_new_mae": 0.4456917216394751,
+      "departures_new_bias_pct": -7.086242751026431,
+      "arrivals_estimated": 7555.525423728814,
+      "arrivals_old_mae": 0.41297480062981234,
+      "arrivals_old_bias_pct": -26.52473357988012,
+      "arrivals_new_mae": 0.40740880240964555,
+      "arrivals_new_bias_pct": -5.233065528617609
+    }
+  }
+}

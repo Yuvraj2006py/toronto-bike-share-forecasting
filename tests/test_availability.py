@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 from scipy.stats import poisson
 
-from src.live.availability import bike_distribution, generator, outlook_grid, station_outlook
+from src.live.availability import bike_distribution, generator, station_outlook
+from src.live.ops import station_need
 
 
 def test_generator_rows_sum_to_zero_and_respect_bounds():
@@ -42,7 +43,8 @@ def test_the_worked_example_from_planning():
 
 
 def test_grid_matches_the_horizon_outlook():
-    pb, pd_ = outlook_grid(11, 2, 9.0, 5.0)
+    need = station_need(11, 2, 9.0, 5.0)
+    pb, pd_ = need["p_bike"], need["p_dock"]
     o = station_outlook(11, 2, 9.0, 5.0)
     assert len(pb) == 12
     assert pb[2] == pytest.approx(o[15]["p_bike"]) and pb[11] == pytest.approx(o[60]["p_bike"])

@@ -112,23 +112,23 @@ def calibration(p: pd.Series, y: pd.Series) -> list[dict]:
     m = p.notna()
     b = pd.cut(p[m], BINS, right=False)
     g = pd.DataFrame({"p": p[m], "y": y[m], "bin": b}).groupby("bin", observed=True)
-    return [{"bin": str(k), "n": int(len(v)), "stated": float(v["p"].mean()), "happened": float(v["y"].mean())}
+    return [{"bin": str(k), "n": len(v), "stated": float(v["p"].mean()), "happened": float(v["y"].mean())}
             for k, v in g]
 
 
 def score(df: pd.DataFrame) -> dict:
-    res: dict = {"cases": int(len(df)), "hours": int(df["hour_ts"].nunique()), "by_horizon": {}}
+    res: dict = {"cases": len(df), "hours": int(df["hour_ts"].nunique()), "by_horizon": {}}
     for h, d in df.groupby("h"):
         base_b, base_d = d["has_bike"].mean(), d["has_dock"].mean()
         low_b = d[d["bikes0"].between(1, 3)]
         low_d = d[d["docks0"].between(1, 3)]
-        entry = {"cases": int(len(d)), "share_with_bike": float(base_b), "share_with_dock": float(base_d)}
+        entry = {"cases": len(d), "share_with_bike": float(base_b), "share_with_dock": float(base_d)}
         for what, sub, yb in (("bike", d, "has_bike"), ("dock", d, "has_dock"),
                               ("bike_low_start", low_b, "has_bike"), ("dock_low_start", low_d, "has_dock")):
             col = "bike" if what.startswith("bike") else "dock"
             base = base_b if col == "bike" else base_d
             entry[what] = {
-                "cases": int(len(sub)),
+                "cases": len(sub),
                 "happened": float(sub[yb].mean()) if len(sub) else None,
                 "brier_forecast": brier(sub[f"p_{col}_fc"], sub[yb]),
                 "brier_oracle": brier(sub[f"p_{col}_or"], sub[yb]),
@@ -175,8 +175,13 @@ def main() -> None:
     df = add_predictions(cases)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(REPORT_DIR / "cases.parquet", index=False)
+    span = (str(df["hour_ts"].min()), str(df["hour_ts"].max()))
     res = score(df)
-    write_report(res, (str(df["hour_ts"].min()), str(df["hour_ts"].max())))
+    write_report(res, span)
+    # the /ops track record reads the latest check from the live folder
+    (a.live_dir / "derived").mkdir(parents=True, exist_ok=True)
+    (a.live_dir / "derived" / "availability_check.json").write_text(
+        json.dumps({**res, "span": span}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

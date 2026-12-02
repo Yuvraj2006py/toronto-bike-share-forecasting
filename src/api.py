@@ -209,6 +209,13 @@ def live_outlook(request: Request) -> OutlookResponse:
     return OutlookResponse(**_live_call(_live(request).outlook_payload))
 
 
+@live_router.get("/ops")
+def live_ops(request: Request) -> dict[str, Any]:
+    """For the people moving bikes: stations that need bikes or space in the next hour, ranked by
+    riders turned away, every station's pressure for the map, and the track record."""
+    return _live_call(_live(request).ops_payload)
+
+
 @live_router.get("/day")
 def live_day(request: Request) -> DayResponse:
     """Today so far: departures estimated from the poller and what the model expected, per hour."""

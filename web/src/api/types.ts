@@ -167,3 +167,88 @@ export interface OutlookResponse {
   stations: import('../lib/rider').OutlookStation[]
   live: LiveInfo
 }
+
+/** /api/live/ops: what the people moving bikes need in the next hour (terms in GLOSSARY.md). */
+export interface OpsStation {
+  id: number
+  name: string
+  lat: number
+  lon: number
+  bikes: number
+  docks: number
+  capacity: number | null
+  dep_rate: number | null
+  arr_rate: number | null
+  turned_away_pickup: number
+  turned_away_dropoff: number
+  /** Minutes until it is more likely empty (needs bikes) or full (needs space) than not. */
+  by_min: number | null
+  /** Bikes to bring (needs bikes) or to clear (needs space). */
+  move: number
+  /** Even filling (or emptying) it would not hold the hour at 90%. */
+  all_of_it: boolean
+}
+
+export interface OpsList {
+  count: number
+  turned_away: number
+  move: number
+  stations: OpsStation[]
+}
+
+export interface OpsPoint {
+  id: number
+  name: string
+  lat: number
+  lon: number
+  bikes: number
+  docks: number
+  turned_away_pickup: number
+  turned_away_dropoff: number
+}
+
+export interface RecordDay {
+  day: string
+  hours: number
+  predicted: number
+  estimated: number
+  bias_pct: number | null
+  mae: number | null
+  baseline_rows: number
+  baseline_mae: number | null
+  mae_on_baseline_rows: number | null
+}
+
+export type CheckStatus = 'pass' | 'fail' | 'waiting'
+
+export type RecordCheck =
+  | { id: 'beats_last_week'; status: CheckStatus; model_mae: number | null; baseline_mae: number | null; rows: number }
+  | { id: 'totals_within_10'; status: CheckStatus; worst_day: string | null; worst_bias_pct: number | null }
+  | {
+      id: 'odds_come_true'
+      status: CheckStatus
+      worst_gap_pts: number | null
+      hours: number | null
+      horizon_min: number
+      bins?: { stated: number; happened: number; n: number }[]
+    }
+
+export interface TrackRecord {
+  days: RecordDay[]
+  full_days: number
+  checks: RecordCheck[]
+  record_days: number
+  odds_span: [string, string] | null
+}
+
+export interface OpsResponse {
+  forecast_hour: string | null
+  /** False when no station had forecast rates: the lists are empty for want of a forecast. */
+  have_forecast: boolean
+  as_of_utc: string
+  map: OpsPoint[]
+  needs_bikes: OpsList
+  needs_space: OpsList
+  record: TrackRecord
+  live: LiveInfo
+}

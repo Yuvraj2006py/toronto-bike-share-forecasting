@@ -181,6 +181,41 @@ def test_live_endpoints(live_dir, tiny_model, tiny_arrivals_model):
         assert st0["ebikes"] == 0 and st0["bikes"] + st0["docks"] == 47
 
 
+def test_ops_ranks_stations_and_reports_the_track_record(live_dir, tiny_model, tiny_arrivals_model,
+                                                         monkeypatch):
+    from src.live import store
+
+    wx = {"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0}
+    for h in (13, 14):
+        fc.run(live_dir, pd.Timestamp(f"2026-11-30 {h}:00"), tiny_model, weather=wx,
+               arrivals_model_path=tiny_arrivals_model)
+    monkeypatch.setattr(store, "OPS_MIN_TURNED_AWAY", 0.0)  # list every station, busiest first
+    clock = lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)  # noqa: E731
+    app = create_app(data_dir=live_dir / "no_replay", clock=clock, live_dir=live_dir)
+    with TestClient(app) as client:
+        body = client.get("/api/live/ops").json()
+    assert {p["id"] for p in body["map"]} == {7000, 7001}
+    rows = body["needs_bikes"]["stations"]
+    assert body["needs_bikes"]["count"] == 2 and len(rows) == 2
+    assert rows[0]["turned_away_pickup"] >= rows[1]["turned_away_pickup"]
+    assert rows[0]["capacity"] in (47, 19) and rows[0]["move"] >= 0
+    rec = body["record"]
+    assert rec["days"][0]["day"] == "2026-11-30" and rec["days"][0]["hours"] >= 1
+    assert {c["id"]: c["status"] for c in rec["checks"]} == {
+        "beats_last_week": "waiting", "totals_within_10": "waiting", "odds_come_true": "waiting"}
+    assert body["live"]["stale"] is False
+    assert body["have_forecast"] is True
+
+
+def test_ops_without_a_forecast_never_says_all_clear(live_dir):
+    clock = lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)  # noqa: E731
+    app = create_app(data_dir=live_dir / "no_replay", clock=clock, live_dir=live_dir)
+    with TestClient(app) as client:
+        body = client.get("/api/live/ops").json()
+    assert body["have_forecast"] is False
+    assert body["needs_bikes"]["count"] == 0  # empty because nothing was forecast, not because all is well
+
+
 def test_live_without_poller_data_is_503(tmp_path):
     app = create_app(data_dir=tmp_path / "x", live_dir=tmp_path / "empty")
     with TestClient(app) as client:

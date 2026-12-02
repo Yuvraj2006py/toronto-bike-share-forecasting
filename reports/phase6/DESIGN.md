@@ -61,6 +61,44 @@ a scrolling marketing page.
 >   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
 >   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
 
+> **Operator view, `/ops` (2026-12-02).** For the person sending rebalancing trucks: where to move
+> bikes in the next hour, and how far to trust it. Terms in `GLOSSARY.md`; code in
+> `web/src/components/ops/`, `src/live/ops.py`, `GET /api/live/ops`.
+>
+> - **Plan and critique (frontend-design, two passes).** First pass: a KPI-tile row over two lists and
+>   a map. Rejected as the template default (dataviz and frontend-design both name the tile row).
+>   Revised: the answer as a sentence, the same identity as the rider app: "Bring bikes to 81
+>   stations and clear space at 63.", then the stakes in plain words ("If nothing moves, about 102
+>   riders find no bike and 73 find no dock by 8:48 p.m."). That sentence is the one bold thing.
+> - **Layout as the job:** needs bikes on the left (warm), needs space on the right (cool), the map
+>   between: trucks carry bikes from the cool side to the warm side. Lists are numbered because they
+>   are a dispatch order. Each row: name, the instruction as a pill ("Bring 9", "Clear 6", "Fill
+>   it: 10"), stock, when it runs out ("Empty by 8:18 p.m."), riders turned away. 1100px and below:
+>   the map on top, both lists under it; phone: a switch between the lists, picking a map station
+>   switches to its list.
+> - **Colour (dataviz):** a diverging pair, validated with `validate_palette.js` (all pairs, CVD,
+>   contrast): light `#c8442a` / `#2f6aa8`, dark `#e0553a` / `#4b8bd6` (`web/src/lib/opsColors.ts`).
+>   Needs bikes reuses the rider app's "unlikely" red, so "no bike" looks the same in both views. Marks
+>   only; text stays in ink. Fine stations are small grey points (`#8a8a8a`, 3.3:1). Size carries the
+>   riders at stake (square root), so colour is never alone.
+> - **Map (cartography):** flat positron tinted to the ground, data under the labels, route shields
+>   hidden (white plates shouting over the data), 44px hit targets, framed once, never on a refresh.
+> - **Track record:** the three launch checks as sentences with an icon, a word (Met, Not met,
+>   Waiting) and a status colour (pass `#1f6b3a`, not met `#9a5b00`, both over 5:1); a 14-slot strip
+>   of daily forecast error inside a ±10% band (empty slots dashed, so the fortnight to launch is
+>   visible), drawn at its own pixel width so labels stay 11px; a table view; a calibration square.
+> - **Apple-design review (applied as a web app):** fixed a 2.4:1 grey dot (now 3.3:1), chart labels
+>   shrinking to ~7px on a phone, a map pick with no visible result, smooth scrolling under Reduce
+>   Motion, a 28px target on phones. Kept: light and dark from the device, no app toggle; plain
+>   sentence-case copy; loading and error states that keep the last answer.
+> - **Honesty:** no forecast means "No forecast for this hour yet.", never an all-clear; an old
+>   forecast is named ("The forecast is from 3:00 p.m.; the hourly job has not run since...").
+> - **Gate** (`gate.mjs --start http://localhost:5173/ops`, round 3 of the open build): `GATE: OPEN
+>   37`, the same marketing-structure rules the rider views leave open (`.wrap` per section, 64–120px
+>   page margins, a button closing every section, a picture per section), plus rows half-scrolled in
+>   a scrolling list read as "cut". The rider page's gate state is kept in
+>   `web/.taste-skill/build.rider.json` and `gate.rider.json`.
+
 ## 1. References (Firecrawl, 1440×900, captured 2026-11-19)
 
 | Reference | Capture | What we take | What we avoid |

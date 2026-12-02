@@ -1,4 +1,4 @@
-import type { DayResponse, MapResponse, MetaResponse, OutlookResponse, StationResponse } from './types'
+import type { DayResponse, MapResponse, MetaResponse, OpsResponse, OutlookResponse, StationResponse } from './types'
 
 export type ApiErrorKind = 'not-prepared' | 'not-found' | 'network' | 'server'
 
@@ -55,6 +55,7 @@ export const api = {
   live: (signal?: AbortSignal) => getJson<MapResponse>('/api/live', signal),
   liveDay: (signal?: AbortSignal) => getJson<DayResponse>('/api/live/day', signal),
   outlook: (signal?: AbortSignal) => getJson<OutlookResponse>('/api/live/outlook', signal),
+  ops: (signal?: AbortSignal) => getJson<OpsResponse>('/api/live/ops', signal),
   liveStation: (stationId: number, signal?: AbortSignal) =>
     getJson<StationResponse>(`/api/live/station/${stationId}`, signal),
 }

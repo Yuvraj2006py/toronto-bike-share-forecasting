@@ -7,9 +7,10 @@ Azure VM.
 ## Map
 - `src/v2026/` trip-data pipeline and models (departures `phase_c_gbm.py`, arrivals `arrivals.py`)
 - `src/live/` live track: `departures.py` (estimates from bike counts), `forecast.py` (hourly job),
-  `availability.py` (chance of a bike / dock), `store.py` (API reads)
+  `availability.py` (chance of a bike / dock), `ops.py` (operator needs, track record), `store.py` (API reads)
 - `src/api.py` FastAPI; replay `/api/map|day|station`, live `/api/live*`
-- `web/` React + MapLibre: `components/rider/` (Get a bike, Drop off), `MapView.tsx` (Explore 3D)
+- `web/` React + MapLibre: `components/rider/` (Get a bike, Drop off), `components/ops/` (`/ops`,
+  rebalancing), `MapView.tsx` (Explore 3D)
 - `live_poller/` poller package, systemd units, `deploy_forecast.ps1`, `pull_live_data.ps1`
 - `models/`, `data/` are gitignored; `data/live/` is the pulled poller data
 
@@ -22,6 +23,7 @@ Azure VM.
 - Retrain arrivals: `python -m src.v2026.arrivals` (~25 min, needs the v2026 DuckDB)
 
 ## Conventions
+- Domain terms (riders turned away, bring, clear, track record): `GLOSSARY.md`
 - Plain, specific copy; never print a forecast as certain ("99%+", not "100%")
 - Rider location stays in the browser; never send it to the API
 - Design: tasteskill gate (`web/.taste-skill/`, 5 waivers max) and the frontend-design skill;

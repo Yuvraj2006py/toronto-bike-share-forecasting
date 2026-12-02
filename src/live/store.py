@@ -15,22 +15,27 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from src.app_data import build_hour_context
 from src.live import departures as dep
-from src.live.availability import GRID_STEP_MIN, GRID_STEPS, outlook_grid
+from src.live.availability import GRID_STEP_MIN, GRID_STEPS
+from src.live.ops import station_need, track_record
 
 # GBFS vehicle types with propulsion electric_assist in Toronto's feed (ICONIC is the classic bike)
 EBIKE_COLS = ["vehicle_EFIT", "vehicle_ASTRO", "vehicle_BOOST"]
 STALE_AFTER_SEC = 10 * 60  # the poller writes every minute; ten quiet minutes is a problem
 SERIES_HOURS = 24
+RECORD_DAYS = 14        # the launch bar asks for two weeks of track record
+OPS_LIST_LEN = 25       # rows per "needs" list; the rest are counted
+OPS_MIN_TURNED_AWAY = 0.5  # a station "needs" bikes / space from half a rider turned away an hour
 
 
 _NAME_TEXT = re.compile(r"""'text':\s*(['"])(.*?)\1""")
@@ -339,6 +344,9 @@ class LiveStore:
         nobody waits for it: once an outlook exists, a newer poll or forecast is rebuilt in one
         background thread while requests keep getting the previous one (at most a poll behind).
         Only the very first build is synchronous, and concurrent first requests share it."""
+        return {**self._outlook_hit().value["rider"], "live": self.live_block()}
+
+    def _outlook_hit(self) -> _Cached:
         keys = self._outlook_keys()
         hit = self._cache.get("outlook")
         if hit is None:
@@ -349,7 +357,7 @@ class LiveStore:
                     self._cache["outlook"] = hit
         elif hit.key != keys:
             self._refresh_outlook_async()
-        return {**hit.value, "live": self.live_block()}
+        return hit
 
     def warm(self) -> None:
         """Build the first outlook ahead of the first visitor (the API calls this at startup)."""
@@ -384,7 +392,7 @@ class LiveStore:
         forecast, summary = self.forecast()
         keys = self._outlook_keys()
         have_rates = forecast is not None and "arr_pred" in forecast.columns
-        rows = []
+        rows, needs = [], {}
         for sid, geo in info.iterrows():
             if sid not in status.index:
                 continue
@@ -398,12 +406,96 @@ class LiveStore:
             if have_rates and sid in forecast.index and bool(now["renting"]):
                 departures, arrivals = forecast.at[sid, "gbm_pred"], forecast.at[sid, "arr_pred"]
                 if not (pd.isna(departures) or pd.isna(arrivals)):
-                    pb, pdk = outlook_grid(int(now["bikes"]), int(now["docks"]), float(departures), float(arrivals))
-                    row["p_bike"] = [round(v, 3) for v in pb]
-                    row["p_dock"] = [round(v, 3) for v in pdk]
+                    need = station_need(int(now["bikes"]), int(now["docks"]), float(departures), float(arrivals))
+                    row["p_bike"] = [round(v, 3) for v in need.pop("p_bike")]
+                    row["p_dock"] = [round(v, 3) for v in need.pop("p_dock")]
+                    needs[int(sid)] = {**need, "dep_rate": float(departures), "arr_rate": float(arrivals)}
                     # bikes per hour: + filling, - emptying
                     row["trend"] = round(float(arrivals) - float(departures), 2)
             rows.append(row)
-        return _Cached(keys, {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS,
-                              "forecast_hour": summary.get("hour_ts"),
-                              "as_of_utc": polled.isoformat(), "stations": rows})
+        rider = {"step_min": GRID_STEP_MIN, "steps": GRID_STEPS, "forecast_hour": summary.get("hour_ts"),
+                 "as_of_utc": polled.isoformat(), "stations": rows}
+        return _Cached(keys, {"rider": rider, "needs": needs})
+
+    # ---------- operator view ----------
+
+    def ops_payload(self) -> dict[str, Any]:
+        """Stations that need bikes or space in the next hour, ranked by riders turned away, the
+        map of every station's pressure, and the track record against the launch bar."""
+        value = self._outlook_hit().value
+        stations = {s["id"]: s for s in value["rider"]["stations"]}
+        cap = self.stations()["capacity"]
+        listed: dict[str, list[dict]] = {"needs_bikes": [], "needs_space": []}
+        points = []
+        for sid, n in value["needs"].items():
+            s = stations[sid]
+            c = cap.get(sid)
+            row = {"id": sid, "name": s["name"], "lat": s["lat"], "lon": s["lon"],
+                   "bikes": s["bikes"], "docks": s["docks"],
+                   "capacity": None if c is None or pd.isna(c) else int(c),
+                   "dep_rate": _r(n["dep_rate"]), "arr_rate": _r(n["arr_rate"]),
+                   "turned_away_pickup": _r(n["turned_away_pickup"]),
+                   "turned_away_dropoff": _r(n["turned_away_dropoff"])}
+            points.append({k: row[k] for k in ("id", "name", "lat", "lon", "bikes", "docks",
+                                                "turned_away_pickup", "turned_away_dropoff")})
+            if n["turned_away_pickup"] >= OPS_MIN_TURNED_AWAY:
+                listed["needs_bikes"].append({**row, "by_min": n["empty_by_min"], "move": n["bring"],
+                                              "all_of_it": n["fill"], "_key": n["turned_away_pickup"]})
+            if n["turned_away_dropoff"] >= OPS_MIN_TURNED_AWAY:
+                listed["needs_space"].append({**row, "by_min": n["full_by_min"], "move": n["clear"],
+                                              "all_of_it": n["clear_all"], "_key": n["turned_away_dropoff"]})
+        # no rates at all means no forecast to rank by: never an "all clear"
+        out: dict[str, Any] = {"forecast_hour": value["rider"]["forecast_hour"], "have_forecast": bool(value["needs"]),
+                               "as_of_utc": value["rider"]["as_of_utc"], "map": points}
+        for name, rows in listed.items():
+            rows.sort(key=lambda r: -r["_key"])
+            out[name] = {
+                "count": len(rows),
+                "turned_away": _r(sum(r["_key"] for r in rows), 1),
+                "move": int(sum(r["move"] for r in rows)),
+                "stations": [{k: v for k, v in r.items() if k != "_key"} for r in rows[:OPS_LIST_LEN]],
+            }
+        out["record"] = self.record()
+        out["live"] = self.live_block()
+        return out
+
+    def record(self) -> dict[str, Any]:
+        """The track record over the last RECORD_DAYS days (re-scored only when a file changes)."""
+        hourly = self.hourly()
+        now = dep.local_hour(pd.Timestamp(self._now()).tz_convert("UTC").floor("h"))
+        days = pd.date_range(now.normalize() - pd.Timedelta(days=RECORD_DAYS), now.normalize(), freq="D")
+        parts = [h for h in (self._record_day(d) for d in days) if h is not None]
+        odds = self._load("odds", self.dir / "derived" / "availability_check.json",
+                          lambda p: json.loads(p.read_text(encoding="utf-8")))
+        names = [f"rec{d:%Y%m%d}" for d in days]
+        keys = tuple(self._cache[k].key if k in self._cache else None for k in (*names, "hourly", "odds"))
+        hit = self._cache.get("record")
+        if hit is None or hit.key != keys:
+            if hourly is None or not parts:
+                value = track_record(pd.DataFrame(columns=["station_id", "hour_ts", "gbm_pred", "lag_168h"]),
+                                     pd.DataFrame(columns=["station_id", "hour_ts", "departures"]), odds)
+            else:
+                value = track_record(pd.concat(parts, ignore_index=True), hourly, odds)
+            value["record_days"] = RECORD_DAYS
+            value["odds_span"] = (odds or {}).get("span")
+            hit = _Cached(keys, value)
+            self._cache["record"] = hit
+        return hit.value
+
+    def _record_day(self, day: pd.Timestamp) -> pd.DataFrame | None:
+        d = self.dir / "forecast" / "history" / f"date={day:%Y-%m-%d}"
+        files = sorted(d.glob("hour=*.parquet"))
+        if not files:
+            return None
+        key = tuple((f.name, f.stat().st_mtime_ns) for f in files)
+        name = f"rec{day:%Y%m%d}"
+        hit = self._cache.get(name)
+        if hit is None or hit.key != key:
+            cols = ["station_id", "hour_ts", "gbm_pred", "lag_168h"]
+            hit = _Cached(key, pd.concat([pd.read_parquet(f, columns=cols) for f in files], ignore_index=True))
+            self._cache[name] = hit
+            # keep only the window: other threads add entries meanwhile, so work on a copy of the keys
+            oldest = f"rec{day - pd.Timedelta(days=RECORD_DAYS + 1):%Y%m%d}"
+            for old in [k for k in list(self._cache) if k.startswith("rec") and k[3:].isdigit() and k < oldest]:
+                self._cache.pop(old, None)
+        return hit.value

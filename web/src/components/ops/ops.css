@@ -1,0 +1,178 @@
+/*
+  /ops: the operator view. Same dealt tokens as the rider app (styles.css :root, dark block there too).
+  Warm left = needs bikes, cool right = needs space, the map between (trucks carry bikes from the
+  cool side to the warm side). The answer sentence is the one bold thing; the rest stays quiet.
+  Side colours: lib/opsColors.ts (validated with the dataviz validator). Status: icon + word + colour.
+*/
+.ops {
+  --o-bikes: #c8442a; --o-space: #2f6aa8; --o-fine: #8a8a8a;
+  --o-pass: #1f6b3a; --o-fail: #9a5b00; --o-wait: var(--muted);
+  height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; grid-template-rows: auto auto auto 1fr auto auto; background: var(--p-bg);
+  grid-template-columns: minmax(0, 1fr); /* content never widens the page (the chart measures its box) */
+}
+@media (prefers-color-scheme: dark) {
+  .ops { --o-bikes: #e0553a; --o-space: #4b8bd6; --o-fine: #707070; --o-pass: #5fbf7f; --o-fail: #e0a040; }
+}
+
+/* bar */
+.ops__bar {
+  display: flex; align-items: center; gap: var(--s-3); min-height: var(--top-h); padding: 0 var(--edge);
+  background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
+}
+.ops__brand { white-space: nowrap; color: var(--ink); font-weight: 600; letter-spacing: -0.01em; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.ops__brand:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ops__where { color: var(--muted); font-size: var(--t-sm); flex: 1; }
+.ops__where::before { content: "/"; margin-right: var(--s-3); color: var(--line-strong); }
+
+/* the answer */
+.ops__hero { padding: var(--s-6) var(--edge) var(--s-5); display: grid; gap: var(--s-2); max-width: 70rem; }
+.ops__answer {
+  font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking);
+  font-size: clamp(1.75rem, 1.1rem + 2.4vw, 2.75rem); line-height: 1.08; text-wrap: balance; max-inline-size: 26ch;
+}
+.ops__stakes { color: var(--muted); font-size: var(--t-lg); line-height: 1.4; max-inline-size: 52ch; text-wrap: pretty; }
+.ops__error { font-size: var(--t-sm); color: var(--o-fail); }
+
+/* phone: one list at a time */
+.ops__switch { display: none; }
+
+/* the board */
+.ops__board {
+  display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(300px, 380px);
+  gap: var(--s-3); padding: 0 var(--edge) var(--s-5);
+  height: clamp(560px, calc(100dvh - var(--top-h) - 13rem), 820px);
+}
+.ops-list { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.ops-list__head { padding: var(--s-4) var(--s-4) var(--s-3); border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+.ops-list__head h2 { font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: var(--s-2); }
+.ops-list__head h2::before { content: ""; inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--side); }
+.ops-list[data-side="bikes"] { --side: var(--o-bikes); }
+.ops-list[data-side="space"] { --side: var(--o-space); }
+.ops-list__sum { font-size: var(--t-sm); color: var(--muted); }
+.ops-list__rows { overflow-y: auto; padding: var(--s-1); overscroll-behavior: contain; }
+.ops-list__more { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--muted); }
+
+.ops-row {
+  inline-size: 100%; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; column-gap: var(--s-2); row-gap: 2px;
+  align-items: baseline; padding: 10px var(--s-3) 10px var(--s-2); border: 0; border-radius: var(--radius);
+  background: none; text-align: left; cursor: pointer; min-height: 44px;
+}
+.ops-row:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.ops-row:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; }
+.ops-row[aria-pressed="true"] { background: color-mix(in oklab, var(--side) 12%, transparent); box-shadow: inset 3px 0 0 var(--side); }
+.ops-row__rank { color: var(--muted); font-size: var(--t-sm); text-align: right; }
+.ops-row__name { font-size: var(--t-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-row__move {
+  font-size: var(--t-sm); font-weight: 600; white-space: nowrap; padding: 2px 10px; border-radius: 99px;
+  background: color-mix(in oklab, var(--side) 14%, var(--panel)); color: var(--ink);
+}
+.ops-row__meta { grid-column: 2 / -1; display: flex; flex-wrap: wrap; column-gap: var(--s-3); font-size: var(--t-sm); color: var(--muted); }
+
+/* the map */
+.ops-map { position: relative; min-height: 0; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--line); background: var(--p-bg); }
+.ops-map__canvas { position: absolute; inset: 0; }
+.ops-map__key {
+  position: absolute; left: var(--s-3); bottom: var(--s-3); z-index: 2; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3);
+  padding: 6px 12px; border-radius: var(--radius); background: color-mix(in oklab, var(--panel) 90%, transparent);
+  border: 1px solid var(--line); font-size: var(--t-xs); color: var(--ink); max-inline-size: calc(100% - 2 * var(--s-3));
+}
+.ops-map__key li { display: inline-flex; align-items: center; gap: 6px; }
+.ops-map__size { color: var(--muted); }
+.ops-map__pick {
+  position: absolute; right: var(--s-3); top: var(--s-3); z-index: 2; max-inline-size: min(320px, calc(100% - 2 * var(--s-3)));
+  padding: 10px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow); display: grid; gap: 2px; font-size: var(--t-sm);
+}
+.ops-map__pick strong { font-size: var(--t-md); font-weight: 600; }
+.ops-map__pick span { color: var(--muted); }
+.ops-key { inline-size: 10px; block-size: 10px; border-radius: 50%; display: inline-block; }
+.ops-key[data-side="bikes"] { background: var(--o-bikes); }
+.ops-key[data-side="space"] { background: var(--o-space); }
+.ops-key[data-side="fine"] { background: var(--o-fine); inline-size: 6px; block-size: 6px; }
+
+/* the track record */
+.record {
+  margin: 0 var(--edge) var(--s-5); padding: var(--s-5); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); display: grid; gap: var(--s-5);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-areas: "head head" "checks strip";
+}
+.record__head { grid-area: head; display: grid; gap: 2px; }
+.record__head h2 { font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.01em; }
+.record__head p { color: var(--muted); font-size: var(--t-md); }
+.record__checks { grid-area: checks; display: grid; gap: var(--s-4); align-content: start; }
+.check { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; }
+.check__icon { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
+.check__icon circle { stroke: var(--status); }
+.check__icon path { stroke: var(--status); }
+.check[data-status="pass"] { --status: var(--o-pass); }
+.check[data-status="fail"] { --status: var(--o-fail); }
+.check[data-status="waiting"] { --status: var(--o-wait); }
+.check__title { font-weight: 600; font-size: var(--t-md); }
+.check__word { font-weight: 500; font-size: var(--t-sm); color: var(--status); margin-left: var(--s-1); }
+.check__detail { color: var(--muted); font-size: var(--t-sm); line-height: 1.45; max-inline-size: 56ch; }
+.calib__frame { fill: none; stroke: var(--line-strong); }
+.calib__diag { stroke: var(--muted); stroke-dasharray: 3 3; }
+.calib__dot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+
+.strip { grid-area: strip; display: grid; gap: var(--s-2); }
+.strip__title { font-size: var(--t-sm); color: var(--muted); }
+.strip { min-inline-size: 0; }
+.strip svg { display: block; overflow: visible; max-inline-size: 100%; block-size: auto; } /* until measured */
+.strip__band { fill: color-mix(in oklab, var(--o-pass) 9%, transparent); }
+.strip__grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.strip__zero { stroke: var(--line-strong); }
+.strip__tick { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.strip__empty { fill: none; stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.strip__hit { fill: transparent; }
+.strip__bar { fill: var(--ink); opacity: 0.78; }
+.strip__day[data-part] .strip__bar { opacity: 0.32; }
+.strip__day[data-out] .strip__bar { fill: var(--o-fail); opacity: 1; }
+.strip__day[data-out][data-part] .strip__bar { opacity: 0.45; }
+.strip__value { fill: var(--ink); font-size: 11px; font-weight: 600; font-family: var(--font); }
+.strip__day { outline: none; cursor: default; }
+.strip__day:hover .strip__hit, .strip__day:focus-visible .strip__hit { fill: color-mix(in oklab, var(--ink) 6%, transparent); }
+.strip__table summary { font-size: var(--t-sm); color: var(--muted); cursor: pointer; min-height: 28px; display: inline-flex; align-items: center; }
+.strip__table summary:hover { color: var(--ink); }
+.strip__table table { margin-top: var(--s-2); border-collapse: collapse; font-size: var(--t-sm); inline-size: 100%; }
+.strip__table th, .strip__table td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.strip__table th:first-child { text-align: left; }
+.strip__table thead th { color: var(--muted); font-weight: 500; }
+
+.ops__foot { padding: 0 var(--edge) var(--s-5); font-size: var(--t-xs); color: var(--muted); max-inline-size: 90ch; }
+
+/* tablet: the map above, both lists side by side under it */
+@media (max-width: 1100px) {
+  .ops__board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 46vh auto; height: auto; }
+  .ops-map { grid-column: 1 / -1; grid-row: 1; }
+  .ops-list { max-height: 70vh; }
+  .record { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "checks" "strip"; }
+}
+
+/* phone: the answer, a switch between the two lists, the map, then the list */
+@media (max-width: 700px) {
+  .ops__hero { padding-top: var(--s-5); }
+  .ops__where { display: none; }
+  .ops__bar .live-badge { margin-left: auto; white-space: nowrap; }
+  .ops__stakes { font-size: var(--t-md); }
+  .ops__switch {
+    display: flex; gap: 2px; margin: 0 var(--edge) var(--s-3); padding: 3px; border-radius: 99px;
+    background: color-mix(in oklab, var(--ink) 6%, transparent);
+  }
+  .ops__switch button {
+    flex: 1; min-height: 44px; border: 0; border-radius: 99px; background: none; font-size: var(--t-sm); font-weight: 500;
+    color: var(--muted); cursor: pointer;
+  }
+  .ops__switch button[aria-selected="true"] { background: var(--ink); color: var(--p-bg); }
+  .ops__board { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40vh auto; }
+  .ops__board[data-side="bikes"] .ops-list[data-side="space"],
+  .ops__board[data-side="space"] .ops-list[data-side="bikes"] { display: none; }
+  .ops-list { max-height: none; }
+  .ops-list__rows { overflow: visible; }
+  .record { padding: var(--s-4); }
+  .strip__table summary { min-height: 44px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ops-map__key { background: var(--panel); }
+}

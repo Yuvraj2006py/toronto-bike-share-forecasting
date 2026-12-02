@@ -7,6 +7,7 @@
 .ops {
   --o-bikes: #c8442a; --o-space: #2f6aa8; --o-fine: #8a8a8a;
   --o-pass: #1f6b3a; --o-fail: #9a5b00; --o-wait: var(--muted);
+  --ops-bar-h: 56px;
   height: 100%; overflow-y: auto; overscroll-behavior: contain;
   display: grid; grid-template-rows: auto auto auto 1fr auto auto; background: var(--p-bg);
   grid-template-columns: minmax(0, 1fr); /* content never widens the page (the chart measures its box) */
@@ -17,7 +18,7 @@
 
 /* bar */
 .ops__bar {
-  display: flex; align-items: center; gap: var(--s-3); min-height: var(--top-h); padding: 0 var(--edge);
+  display: flex; align-items: center; gap: var(--s-3); min-height: var(--ops-bar-h); padding: 0 var(--edge);
   background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
 }
 .ops__brand { white-space: nowrap; color: var(--ink); font-weight: 600; letter-spacing: -0.01em; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
@@ -41,7 +42,7 @@
 .ops__board {
   display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(300px, 380px);
   gap: var(--s-3); padding: 0 var(--edge) var(--s-5);
-  height: clamp(560px, calc(100dvh - var(--top-h) - 13rem), 820px);
+  height: clamp(560px, calc(100dvh - var(--ops-bar-h) - 13rem), 820px);
 }
 .ops-list { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .ops-list__head { padding: var(--s-4) var(--s-4) var(--s-3); border-bottom: 1px solid var(--line); display: grid; gap: 2px; }

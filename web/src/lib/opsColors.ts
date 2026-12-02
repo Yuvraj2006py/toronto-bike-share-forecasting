@@ -2,7 +2,7 @@
  * The operator view's two sides, warm and cool so they read as opposite (dataviz diverging pair).
  * Validated with the dataviz skill's validate_palette.js (all pairs, CVD and contrast) against the
  * ground in each appearance: light #f8f8f8, dark #141414. Marks only; text stays in the ink colours.
- * Needs bikes is the rider app's "unlikely" red, so "no bike" looks the same in both views.
+ * Needs bikes is the same red as the 3D city's "no bikes" ring (STOCK_EMPTY).
  */
 export const OPS_COLORS = {
   light: { bikes: '#c8442a', space: '#2f6aa8', fine: '#8a8a8a', ground: '#ffffff', ink: '#0a0a0a' },

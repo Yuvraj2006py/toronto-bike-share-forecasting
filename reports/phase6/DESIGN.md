@@ -61,6 +61,49 @@ a scrolling marketing page.
 >   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
 >   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
 
+> **Desktop only (2026-12-02, later the same day).** The user decided the project is a portfolio piece:
+> the rider views below were removed, the site opens full screen on the 3D city (no top bar), and
+> `/ops` stays. Next: hackathon-level polish of the city (`reports/v2026/phase_d/FRONTEND_PLAN.md`).
+
+> **One Ride screen (2026-12-02, after the user got lost on their own phone).** "Get a bike" and
+> "Drop off" were two modes for one journey, the same map tap meant different things in each, and
+> the sheets scrolled. Now one screen after Uber and Google Maps (their patterns, not their look):
+>
+> - **Stages, not modes** (`web/src/lib/ride.ts`, tested): find you, the best bike near you with
+>   "Where to?" on top, the trip once a stop is set, "Find a dock near me" for a ride with no stop.
+>   A stop without a start is not a trip, so a ride is always timed from somewhere real.
+> - **One meaning per map tap:** where you are until that's known (or "Change where I am"), then
+>   your stop; the screen says which.
+> - **The trip as a route card:** a green dot for pick-up, a dotted line, a square for drop-off, both
+>   chances; a dashed straight line on the map (not a routed path). One full-width action per state.
+> - **Quiet by default:** the station list, pins and "E-bikes only" sit behind "Other stations"; a
+>   floating "find me" button on the map. Tabs: Ride and 3D city (old `?view=dropoff` links open Ride).
+> - **Station search** in "Where to?" (`matchStations`: every word, whole words first).
+> - Next (agreed with the user): perfect this on the web, then make it installable to the home screen
+>   for personal use. No App Store.
+
+> **Explore follows the device too (2026-12-02, after a real-phone review).** The user found Explore
+> white while the other views were dark, the hour hidden under Pause on a phone, and Pause not pausing.
+>
+> - **One appearance everywhere:** Explore now has a night city. Its own validated ramp
+>   (`RAMP_DARK`, `#2b5038 → #c2f0d1`, lighter = busier on the dark ground; dataviz
+>   `validate_palette.js --ordinal --mode dark`), night sky and fog, dark buildings, light selection
+>   ink, route shields hidden at night. The dark token block is `:root` (an `html` selector lost to
+>   the `:root` tokens). The light ramp's quiet end was 1.35:1 against the ground (validator FAIL);
+>   now `#93b89f` (2:1).
+> - **Phone time bar:** a grid of three rows: the Live/Replay switch and Play; the hour centred
+>   between its arrows; "Show my hour" and the list. Nothing can cover the hour.
+> - **Pause:** `togglePlay` went through `setSource`, which queued "stop" before the flip, so every
+>   Pause turned straight back into Play. Fixed, with a test that pressed it twice and failed first.
+> - **Drop off states only what it knows:** with no start, it used to time a "ride" from the tapped
+>   spot to the dock beside it ("Ride about 1 min") and judge docks at that made-up arrival. Now, with
+>   no start: no ride step and no clock time; the person picks when they'll arrive (10 / 15 / 30 / 45
+>   min) and docks are judged then ("if you get there in about 15 min"). With a start, the ride is
+>   timed from it, "at an easy pace". "Where you're going" became "the spot you tapped", and the ring
+>   on the map is labelled "Your stop". Test: `docksNear` with no start, in `rider.test.ts`.
+> - **Copy:** the warm-up note no longer says the forecast reads low (the retrain fixed that); it says
+>   the track record is short, as plain muted text instead of a warning box.
+
 > **Operator view, `/ops` (2026-12-02).** For the person sending rebalancing trucks: where to move
 > bikes in the next hour, and how far to trust it. Terms in `GLOSSARY.md`; code in
 > `web/src/components/ops/`, `src/live/ops.py`, `GET /api/live/ops`.

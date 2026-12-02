@@ -89,7 +89,7 @@ export default function OpsApp() {
       <footer className="ops__foot">
         <p>
           Bike counts from the Bike Share Toronto feed, every minute. Forecasts by the hourly model; riders turned
-          away and the bikes to move come from the same chance-of-a-bike maths as the rider app, aiming for 90% all hour.
+          away and the bikes to move come from a chance-of-a-bike model fed by those forecasts, aiming for 90% all hour.
           Map <a className="link" href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>,{' '}
           <a className="link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>.
         </p>

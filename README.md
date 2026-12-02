@@ -119,10 +119,11 @@ Departures and arrivals together give each station's net flow, and with the bike
 19–26% on the poller's history
 ([`AVAILABILITY_CHECK.md`](reports/v2026/phase_d/availability/AVAILABILITY_CHECK.md)).
 
-The web app opens on **Get a bike**: from your location (kept on the phone) it names the nearest
-station that should still have a bike when you walk there, judged at your own walking time; **Drop
-off** finds a dock with space at your arrival, plus a backup
-([use cases](reports/v2026/phase_d/RIDER_USE_CASES.md)). The 3D city is under **Explore the city**.
+The web app is a **3D city** for desktop: every station a column whose height and colour show the
+departures expected this hour, **Live** from the poller or **Replayed** hour by hour with a "Play the
+day" time-lapse. **`/ops`** is an operator dashboard: the stations that need bikes or space in the next
+hour, ranked by riders turned away, and the forecast's track record against the launch bar. Live at
+https://toronto-bikes-nexthour.northcentralus.cloudapp.azure.com (Azure VM, Caddy + HTTPS).
 
 ## Reproduce the v2026 pipeline
 
@@ -153,9 +154,9 @@ Raw data, DuckDB, parquet and model files stay local (`data/`, `models/` are git
 docker compose up --build      # app http://localhost:8080 · API :8000/api/health
 ```
 
-> The app opens on **Get a bike** (rider view, see above). **Explore** is the 3D city: **Live** shows this
-> hour's forecast from the poller, **Replay** maps the Aug–Sep 2026 test window onto your current weekday
-> and hour, with the "Play the day" time-lapse.
+> The app opens on the 3D city: **Live** shows this hour's forecast from the poller, **Replay** maps the
+> Aug–Sep 2026 test window onto your current weekday and hour, with the "Play the day" time-lapse.
+> `/ops` is the operator dashboard.
 
 Without Docker:
 
@@ -189,7 +190,7 @@ src/live/     live track: departures/arrivals from GBFS, hourly forecast job, av
 src/          FastAPI, replay store, shared modeling + fair-eval helpers
 sql/v2026/    DuckDB SQL for the pipeline
 live_poller/  GBFS poller, nightly clean/backup, heartbeat, systemd units, deploy scripts
-web/          Vite + React + MapLibre: rider views and the Explore 3D city
+web/          Vite + React + MapLibre: the desktop 3D city and /ops
 reports/      findings per phase (reports/v2026/ is current)
 tests/        pipeline, modeling, API tests
 ```

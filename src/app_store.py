@@ -58,6 +58,29 @@ def _round(value: Any, digits: int = 2) -> float | None:
     return None if np.isnan(f) else round(f, digits)
 
 
+def _read_narrow(path: Path) -> pd.DataFrame:
+    """The replay table (1.5M rows) with narrow types, cast inside Arrow and converted with the Arrow
+    buffers freed as it goes, so loading peaks near one copy: it has to fit beside the poller on a
+    1 GB VM. Every value goes out rounded to 2 decimals or less, so float32 changes nothing a client sees."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+    fields = []
+    for f in table.schema:
+        if f.name == "station_id":
+            fields.append(pa.field(f.name, pa.int32()))
+        elif pa.types.is_integer(f.type) or pa.types.is_floating(f.type):
+            fields.append(pa.field(f.name, pa.float32()))
+        else:
+            fields.append(f)
+    table = table.cast(pa.schema(fields))
+    df = table.to_pandas(self_destruct=True, split_blocks=True)
+    del table
+    df["hour_ts"] = pd.to_datetime(df["hour_ts"])
+    return df
+
+
 @dataclass
 class AppStore:
     preds: pd.DataFrame
@@ -65,7 +88,7 @@ class AppStore:
     meta: dict[str, Any]
 
     @classmethod
-    def load(cls, data_dir: Path) -> "AppStore":
+    def load(cls, data_dir: Path) -> AppStore:
         preds_path = data_dir / PREDS_FILE
         stations_path = data_dir / STATIONS_FILE
         missing = [p.name for p in (preds_path, stations_path) if not p.exists()]
@@ -73,15 +96,18 @@ class AppStore:
             raise DataUnavailable(
                 f"missing {', '.join(missing)} in {data_dir}; run `python -m src.v2026.app_prep` first"
             )
-        preds = pd.read_parquet(preds_path)
-        preds["hour_ts"] = pd.to_datetime(preds["hour_ts"])
+        preds = _read_narrow(preds_path)
         stations = pd.read_parquet(stations_path).set_index("station_id")
         meta_path = data_dir / META_FILE
         meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         return cls(preds=preds, stations=stations, meta=meta)
 
     def __post_init__(self) -> None:
-        self.preds = self.preds.sort_values(["hour_ts", "station_id"]).reset_index(drop=True)
+        # app_prep writes the rows in this order already; sorting anyway would copy 1.5M rows
+        order = self.preds["hour_ts"].to_numpy().astype("int64") * 100_000 + self.preds["station_id"].to_numpy()
+        if not (order[1:] >= order[:-1]).all():
+            self.preds.sort_values(["hour_ts", "station_id"], inplace=True, ignore_index=True)
+        del order
         self.hours = pd.DatetimeIndex(self.preds["hour_ts"].unique()).sort_values()
         self._hour_slices: dict[pd.Timestamp, slice] = {}
         hour_values = self.preds["hour_ts"].to_numpy()
@@ -95,11 +121,12 @@ class AppStore:
         self.prediction_columns = [c for c in PREDICTION_COLUMNS if c in self.preds.columns]
         self.baseline = "station_how_4w" if "station_how_4w" in self.preds.columns else "weekly_naive"
         self.accuracy = self._station_accuracy()
-        mapped = self.preds[on_map]
-        # Citywide totals per hour over stations on the map: the time strip's day curve.
+        # Citywide totals per hour over stations on the map: the time strip's day curve
+        # (three columns only, not a copy of the whole frame).
+        mapped = self.preds.loc[on_map, ["hour_ts", "gbm_pred", "actual"]]
         self.hour_totals = mapped.groupby("hour_ts").agg(
             predicted_total=("gbm_pred", "sum"), actual_total=("actual", "sum")
-        )
+        ).astype("float64")
 
     @property
     def window_label(self) -> str:

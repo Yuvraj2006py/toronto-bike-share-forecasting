@@ -207,6 +207,7 @@ calls) found 11 issues; all are fixed.
 Found while fixing: the forecast job crashed when no station had history (after a long outage); it
 now writes an empty forecast instead. Ponytail's change review then found the cache-trim race (fixed).
 
-Deployed: the forecast job (verified: no errors, `hourly_flow.parquet` written). Not deployed yet:
-the poller's atomic write and removing the old `derived/hourly_departures.parquet` on the VM (needs
-the user's OK: it restarts the running poller).
+Deployed: the forecast job (verified: no errors, `hourly_flow.parquet` written), and the poller's
+atomic write. Checked 2026-12-02: the VM's poller code matches the repo file for file, the poller
+restarted at 18:39:13 UTC on Dec 1, three seconds after the new `write.py` landed, so it runs the
+atomic write; no temp files left behind; the old `derived/hourly_departures.parquet` is gone.

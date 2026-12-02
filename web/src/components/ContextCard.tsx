@@ -100,8 +100,8 @@ export function ContextCard() {
       </p>
       {live && warm.warming && (
         <p className="context__warm">
-          Warming up: the forecast has {warm.days < 1 ? 'less than a day' : `${warm.days} day${warm.days === 1 ? '' : 's'}`} of live
-          history and reads low until it has a full week.
+          Early days: the forecast has {warm.days < 1 ? 'less than a day' : `${warm.days} day${warm.days === 1 ? '' : 's'}`} of live
+          history, so its track record is still short.
         </p>
       )}
 

@@ -3,7 +3,7 @@ import type { OpsList as List } from '../../api/types'
 import type { Side } from '../../lib/opsText'
 import { moveLabel, riders, whenLabel } from '../../lib/opsText'
 import { reducedMotion } from '../../lib/basemap'
-import { plural } from '../../lib/riderText'
+import { plural } from '../../lib/text'
 
 interface Props {
   side: Side

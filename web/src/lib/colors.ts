@@ -5,16 +5,30 @@ export interface RampStop {
   color: string
 }
 
-// Daylight city model: quiet stations are pale sage, busy ones deepen to the dealt forest green
+// Daylight city model: quiet stations are sage, busy ones deepen to the dealt forest green
 // (#1f6b3a) and past it. Lightness falls at every stop, so the order holds under colour-vision
-// deficiency, and the colour repeats the column's height (never colour alone).
+// deficiency, and the colour repeats the column's height (never colour alone). Validated with the
+// dataviz validate_palette.js --ordinal against the ground #f8f8f8 (the quiet end clears 2:1; the
+// first ramp's #c9dccf was 1.35:1, so quiet stations all but vanished).
 export const RAMP: readonly RampStop[] = [
-  { at: 0, color: '#c9dccf' },
-  { at: 0.15, color: '#93c4a4' },
-  { at: 0.35, color: '#55a072' },
+  { at: 0, color: '#93b89f' },
+  { at: 0.15, color: '#6aa47e' },
+  { at: 0.35, color: '#40875a' },
   { at: 0.6, color: '#1f6b3a' },
   { at: 1, color: '#0b3a1f' },
 ]
+
+// The same city at night: on a dark ground brighter reads as busier, so lightness rises at every
+// stop. Its own steps, validated --ordinal --mode dark against #141414 (not the light ramp flipped).
+export const RAMP_DARK: readonly RampStop[] = [
+  { at: 0, color: '#2b5038' },
+  { at: 0.15, color: '#33754d' },
+  { at: 0.35, color: '#43a066' },
+  { at: 0.6, color: '#72cc93' },
+  { at: 1, color: '#c2f0d1' },
+]
+
+const rampOf = (dark: boolean) => (dark ? RAMP_DARK : RAMP)
 
 function hexToRgb(hex: string): [number, number, number] {
   const n = Number.parseInt(hex.slice(1), 16)
@@ -33,16 +47,17 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-export function colorFor(value: number | null, scaleMax: number): string {
-  const first = RAMP[0] as RampStop
-  const last = RAMP[RAMP.length - 1] as RampStop
+export function colorFor(value: number | null, scaleMax: number, dark = false): string {
+  const ramp = rampOf(dark)
+  const first = ramp[0] as RampStop
+  const last = ramp[ramp.length - 1] as RampStop
   if (value === null || !Number.isFinite(value) || scaleMax <= 0) return first.color
   const t = value / scaleMax
   if (t <= first.at) return first.color
   if (t >= last.at) return last.color
-  for (let i = 1; i < RAMP.length; i += 1) {
-    const lo = RAMP[i - 1] as RampStop
-    const hi = RAMP[i] as RampStop
+  for (let i = 1; i < ramp.length; i += 1) {
+    const lo = ramp[i - 1] as RampStop
+    const hi = ramp[i] as RampStop
     if (t <= hi.at) {
       const f = (t - lo.at) / (hi.at - lo.at)
       const a = hexToRgb(lo.color)
@@ -53,14 +68,14 @@ export function colorFor(value: number | null, scaleMax: number): string {
   return last.color
 }
 
-export function rampGradientCss(): string {
-  return `linear-gradient(90deg, ${RAMP.map((s) => `${s.color} ${s.at * 100}%`).join(', ')})`
+export function rampGradientCss(dark = false): string {
+  return `linear-gradient(90deg, ${rampOf(dark).map((s) => `${s.color} ${s.at * 100}%`).join(', ')})`
 }
 
 const predValue: ExpressionSpecification = ['coalesce', ['get', 'gbm_pred'], 0]
 
-export function circleColorExpression(scaleMax: number): ExpressionSpecification {
-  const stops = RAMP.flatMap((s) => [s.at * scaleMax, s.color])
+export function circleColorExpression(scaleMax: number, dark = false): ExpressionSpecification {
+  const stops = rampOf(dark).flatMap((s) => [s.at * scaleMax, s.color])
   return ['interpolate', ['linear'], predValue, ...stops] as ExpressionSpecification
 }
 
@@ -74,13 +89,3 @@ export function circleRadiusExpression(scaleMax: number): ExpressionSpecificatio
 /** Live stock rings: a station with no bikes, or no free docks (kept apart from the green demand ramp). */
 export const STOCK_EMPTY = '#c8442a'
 export const STOCK_FULL = '#2f5bd3'
-
-/** Rider view: chance of a bike (or a dock) when you get there. Kept apart from the demand
- *  greens; the percentage is always printed beside it, so colour is never the only cue. */
-export const CHANCE_COLORS = {
-  sure: '#1f6b3a',
-  likely: '#4f8c63',
-  risky: '#c27c12',
-  unlikely: '#c8442a',
-  none: '#8f8f8f',  // drawn as a hollow ring, not a fill
-} as const

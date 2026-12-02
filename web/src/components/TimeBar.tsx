@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { usePrefersDark } from '../lib/basemap'
 import { STOCK_EMPTY, STOCK_FULL, rampGradientCss } from '../lib/colors'
 import { dayHours, formatHour, formatHourShort, isWithin } from '../lib/hour'
 import { useMapApp } from '../state/MapAppContext'
@@ -13,10 +14,11 @@ function Chevron({ dir }: { dir: 'left' | 'right' }) {
 
 export function Legend() {
   const { meta } = useMapApp()
+  const dark = usePrefersDark()
   return (
     <div className="legend" aria-label={`Colour scale: predicted departures in the next hour, from 0 to ${meta.scaleMax.toFixed(0)} or more`}>
       <span className="legend__title">Expected departures</span>
-      <span className="legend__ramp" style={{ background: rampGradientCss() }} aria-hidden="true" />
+      <span className="legend__ramp" style={{ background: rampGradientCss(dark) }} aria-hidden="true" />
       <span className="legend__ticks num" aria-hidden="true">
         <span>0</span>
         <span>{(meta.scaleMax / 2).toFixed(0)}</span>
@@ -90,11 +92,11 @@ export function TimeBar() {
           <span className="timebar__label timebar__label--live num" aria-live="polite" tabIndex={0}>{hour ? `Today, ${formatHour(hour)}` : '—'}</span>
         ) : (
           <>
-            <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(-1)} disabled={!meta.canStepBack} aria-label="Previous hour">
+            <button type="button" className="btn btn--secondary btn--icon timebar__prev" onClick={() => actions.step(-1)} disabled={!meta.canStepBack} aria-label="Previous hour">
               <Chevron dir="left" />
             </button>
             <span className="timebar__label num" aria-live="polite" tabIndex={0}>{hour ? formatHour(hour) : '—'}</span>
-            <button type="button" className="btn btn--secondary btn--icon" onClick={() => actions.step(1)} disabled={!meta.canStepForward} aria-label="Next hour">
+            <button type="button" className="btn btn--secondary btn--icon timebar__next" onClick={() => actions.step(1)} disabled={!meta.canStepForward} aria-label="Next hour">
               <Chevron dir="right" />
             </button>
           </>

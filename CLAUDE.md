@@ -9,8 +9,8 @@ Azure VM.
 - `src/live/` live track: `departures.py` (estimates from bike counts), `forecast.py` (hourly job),
   `availability.py` (chance of a bike / dock), `ops.py` (operator needs, track record), `store.py` (API reads)
 - `src/api.py` FastAPI; replay `/api/map|day|station`, live `/api/live*`
-- `web/` React + MapLibre: `components/rider/` (Get a bike, Drop off), `components/ops/` (`/ops`,
-  rebalancing), `MapView.tsx` (Explore 3D)
+- `web/` React + MapLibre: the desktop 3D city (`MapView.tsx`, `state/MapAppContext.tsx`) and
+  `components/ops/` (`/ops`, rebalancing). The rider views were removed 2026-12-02 (portfolio: desktop only)
 - `live_poller/` poller package, systemd units, `deploy_forecast.ps1`, `pull_live_data.ps1`
 - `models/`, `data/` are gitignored; `data/live/` is the pulled poller data
 
@@ -20,6 +20,8 @@ Azure VM.
 - Dev: preview servers `api` (port 8001; 8000 is held) and `web` from `.claude/launch.json`
 - Fresh live data: `powershell -ExecutionPolicy Bypass -File live_poller\pull_live_data.ps1`,
   then `python -m src.live.forecast`
+- Public site (VM, HTTPS): `powershell -ExecutionPolicy Bypass -File live_poller\deploy_api.ps1`;
+  the forecast job: `live_poller\deploy_forecast.ps1`
 - Retrain arrivals: `python -m src.v2026.arrivals` (~25 min, needs the v2026 DuckDB)
 
 ## Conventions
@@ -29,7 +31,7 @@ Azure VM.
 - Design: tasteskill gate (`web/.taste-skill/`, 5 waivers max) and the frontend-design skill;
   record design decisions in `reports/phase6/DESIGN.md`
 - Commit and push only when asked; never commit `.claude/skills/`, `.agents/`, `.superpowers/`,
-  `skills-lock.json`, `live_poller/poller_host.txt` (server address)
+  `skills-lock.json`, `live_poller/poller_host.txt` (server address), `live_poller/site_host.txt`
 
 ## Gotchas
 - Bash heredocs mangle backslashes and quotes inside Python: write patch scripts to the scratchpad

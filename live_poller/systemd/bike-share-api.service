@@ -1,0 +1,33 @@
+[Unit]
+Description=Toronto Bike Share API (live odds, /ops, replay) behind Caddy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# A throwaway system user with read-only access: the API only reads the poller's files.
+DynamicUser=yes
+# the data folder's parent is poller-only (750); the group can read, ReadOnlyPaths stops writes
+SupplementaryGroups=poller
+WorkingDirectory=/opt/bike-share-api
+Environment=PYTHONUNBUFFERED=1
+Environment=LIVE_DATA_DIR=/var/lib/bike-share-gbfs/live
+Environment=APP_DATA_DIR=/opt/bike-share-api/data/app
+# Same origin through Caddy, so no cross-origin callers are needed.
+Environment=CORS_ORIGINS=
+ExecStart=/opt/bike-share-api/.venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --no-server-header
+Restart=always
+RestartSec=5
+
+# The VM has under 1 GB: about 300 MB settled, ~500 MB while loading. Never starve the poller.
+MemoryHigh=550M
+MemoryMax=650M
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/var/lib/bike-share-gbfs/live
+
+[Install]
+WantedBy=multi-user.target

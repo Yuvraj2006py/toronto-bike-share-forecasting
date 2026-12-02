@@ -1,7 +1,7 @@
 import { Map as MlMap, NavigationControl } from 'maplibre-gl'
 import type { ErrorEvent, ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent, MapMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { BASEMAP_URL, labelsBeforeId, reducedMotion, tintBasemap } from '../lib/basemap'
+import { BASEMAP_URL, labelsBeforeId, reducedMotion, tintBasemap, usePrefersDark } from '../lib/basemap'
 import { useEffect, useRef, useState } from 'react'
 import type { StationCollection } from '../api/types'
 import { STOCK_EMPTY, STOCK_FULL, circleColorExpression, circleRadiusExpression } from '../lib/colors'
@@ -31,19 +31,34 @@ function view3d(narrow: boolean) {
 
 type ViewMode = '3d' | '2d'
 
-// Daylight haze: pale sky, the horizon fading into the ground colour so distant blocks soften.
-function setAtmosphere(map: MlMap) {
+// The city's own colours in each appearance (it follows the device, as /ops does).
+const SCENE = {
+  light: { sky: '#e9eef0', ground: '#f8f8f8', sun: '#ffffff', sunIntensity: 0.5, ink: '#0a0a0a',
+    buildings: ['#ededed', '#f4f4f4', '#fbfbfb'], dotRing: 'rgba(255,255,255,0.9)' },
+  dark: { sky: '#0e1315', ground: '#141414', sun: '#d6dcff', sunIntensity: 0.35, ink: '#f2f2f2',
+    buildings: ['#1d1d1d', '#222222', '#272727'], dotRing: 'rgba(20,20,20,0.9)' },
+}
+const sceneOf = (dark: boolean) => (dark ? SCENE.dark : SCENE.light)
+
+function buildingColor(dark: boolean): ExpressionSpecification {
+  const [low, mid, high] = sceneOf(dark).buildings
+  return ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, low, 80, mid, 250, high] as ExpressionSpecification
+}
+
+// Daylight haze (or night): the horizon fades into the ground colour so distant blocks soften.
+function setAtmosphere(map: MlMap, dark: boolean) {
+  const c = sceneOf(dark)
   try {
     map.setSky({
-      'sky-color': '#e9eef0',
-      'horizon-color': '#f8f8f8',
-      'fog-color': '#f8f8f8',
+      'sky-color': c.sky,
+      'horizon-color': c.ground,
+      'fog-color': c.ground,
       'sky-horizon-blend': 0.6,
       'horizon-fog-blend': 0.8,
       'fog-ground-blend': 0.4,
       'atmosphere-blend': 0,
     })
-    map.setLight({ anchor: 'map', position: [1.3, 210, 40], color: '#ffffff', intensity: 0.5 })
+    map.setLight({ anchor: 'map', position: [1.3, 210, 40], color: c.sun, intensity: c.sunIntensity })
   } catch {
     // renderers without sky support: flat but fine
   }
@@ -53,12 +68,12 @@ function dotRadius(scaleMax: number): ExpressionSpecification {
   return ['*', circleRadiusExpression(scaleMax), ['case', ['boolean', ['feature-state', 'hover'], false], 1.35, 1]]
 }
 
-function columnColor(scaleMax: number): ExpressionSpecification {
+function columnColor(scaleMax: number, dark: boolean): ExpressionSpecification {
   return [
     'case',
-    ['boolean', ['feature-state', 'selected'], false], '#0a0a0a',
+    ['boolean', ['feature-state', 'selected'], false], sceneOf(dark).ink,
     ['boolean', ['feature-state', 'hover'], false], '#4fd389',
-    circleColorExpression(scaleMax),
+    circleColorExpression(scaleMax, dark),
   ] as ExpressionSpecification
 }
 
@@ -82,9 +97,9 @@ function addLayerSafe(map: MlMap, layer: Parameters<MlMap['addLayer']>[0], befor
   }
 }
 
-function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | null, columns: ColumnCollection | null, mode: ViewMode) {
-  tintBasemap(map)
-  setAtmosphere(map)
+function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | null, columns: ColumnCollection | null, mode: ViewMode, dark: boolean) {
+  tintBasemap(map, dark)
+  setAtmosphere(map, dark)
   if (!map.getSource(POINTS)) map.addSource(POINTS, { type: 'geojson', data: points ?? EMPTY_POINTS, promoteId: 'station_id' })
   if (!map.getSource(COLUMNS)) map.addSource(COLUMNS, { type: 'geojson', data: columns ?? EMPTY_COLUMNS })
   const before = labelsBeforeId(map)
@@ -100,7 +115,7 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
       minzoom: 12,
       layout: { visibility: show3d },
       paint: {
-        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#ededed', 80, '#f4f4f4', 250, '#fbfbfb'] as ExpressionSpecification,
+        'fill-extrusion-color': buildingColor(dark),
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8] as ExpressionSpecification,
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] as ExpressionSpecification,
         'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0, 13, 0.85] as ExpressionSpecification,
@@ -129,7 +144,7 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     source: COLUMNS,
     layout: { visibility: show3d },
     paint: {
-      'fill-extrusion-color': columnColor(scaleMax),
+      'fill-extrusion-color': columnColor(scaleMax, dark),
       'fill-extrusion-height': columnHeight(scaleMax, 1, 0),
       'fill-extrusion-base': 0,
       'fill-extrusion-opacity': 0.94,
@@ -143,10 +158,10 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     source: POINTS,
     layout: { visibility: show2d },
     paint: {
-      'circle-color': circleColorExpression(scaleMax),
+      'circle-color': circleColorExpression(scaleMax, dark),
       'circle-radius': dotRadius(scaleMax),
       'circle-opacity': 0.92,
-      'circle-stroke-color': 'rgba(255,255,255,0.9)',
+      'circle-stroke-color': sceneOf(dark).dotRing,
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 0.4, 14, 1] as ExpressionSpecification,
     },
   }, before)
@@ -176,7 +191,7 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     paint: {
       'circle-color': 'rgba(0,0,0,0)',
       'circle-radius': ['+', circleRadiusExpression(scaleMax), 7] as ExpressionSpecification,
-      'circle-stroke-color': '#0a0a0a',
+      'circle-stroke-color': sceneOf(dark).ink,
       'circle-stroke-width': 2.5,
       'circle-pitch-alignment': 'map',
     },
@@ -203,6 +218,8 @@ export function MapView() {
   const morphRef = useRef(0)
   const introDoneRef = useRef(false)
   const [ready, setReady] = useState(false)
+  const dark = usePrefersDark()
+  const darkRef = useRef(dark)
   const [mode, setMode] = useState<ViewMode>('3d')
   const [hover, setHoverInfo] = useState<Hover | null>(null)
   const playingRef = useRef(state.playing)
@@ -241,7 +258,7 @@ export function MapView() {
     const mount = () => {
       if (cancelled) return
       try {
-        ensureLayers(map, scaleRef.current, pointsRef.current, columnsRef.current, modeRef.current)
+        ensureLayers(map, scaleRef.current, pointsRef.current, columnsRef.current, modeRef.current, darkRef.current)
         map.resize()
         if (!settled) {
           settled = true
@@ -360,12 +377,27 @@ export function MapView() {
     const map = mapRef.current
     if (!ready || !map || !map.getLayer(COLUMN_LAYER)) return
     const s = meta.scaleMax
-    map.setPaintProperty(DOTS_LAYER, 'circle-color', circleColorExpression(s))
+    map.setPaintProperty(DOTS_LAYER, 'circle-color', circleColorExpression(s, darkRef.current))
     map.setPaintProperty(DOTS_LAYER, 'circle-radius', dotRadius(s))
-    map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-color', columnColor(s))
+    map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-color', columnColor(s, darkRef.current))
     map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-height', columnHeight(s, 1, riseRef.current))
     map.setPaintProperty(SELECTED_LAYER, 'circle-radius', ['+', circleRadiusExpression(s), 7])
   }, [ready, meta.scaleMax])
+
+  // Light or dark, following the device: the basemap, sky, buildings, columns and marks together.
+  useEffect(() => {
+    darkRef.current = dark
+    const map = mapRef.current
+    if (!ready || !map || !map.getLayer(COLUMN_LAYER)) return
+    const c = sceneOf(dark)
+    tintBasemap(map, dark)
+    setAtmosphere(map, dark)
+    if (map.getLayer(BUILDINGS_LAYER)) map.setPaintProperty(BUILDINGS_LAYER, 'fill-extrusion-color', buildingColor(dark))
+    map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-color', columnColor(scaleRef.current, dark))
+    map.setPaintProperty(DOTS_LAYER, 'circle-color', circleColorExpression(scaleRef.current, dark))
+    map.setPaintProperty(DOTS_LAYER, 'circle-stroke-color', c.dotRing)
+    map.setPaintProperty(SELECTED_LAYER, 'circle-stroke-color', c.ink)
+  }, [ready, dark])
 
   // Time-lapse orbit: while the day plays in 3D, the camera turns slowly round downtown
   // (about 3 degrees a second), the one continuous motion on the page; it pauses with the play button.

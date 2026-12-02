@@ -159,14 +159,6 @@ export interface MetaResponse {
   attribution: Attribution[]
 }
 
-/** Every station's stock now and its chance of a bike / a free dock on a 5-minute grid. */
-export interface OutlookResponse {
-  step_min: number
-  steps: number
-  forecast_hour: string | null
-  stations: import('../lib/rider').OutlookStation[]
-  live: LiveInfo
-}
 
 /** /api/live/ops: what the people moving bikes need in the next hour (terms in GLOSSARY.md). */
 export interface OpsStation {

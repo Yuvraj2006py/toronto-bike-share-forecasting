@@ -90,6 +90,14 @@ On the VM the job is `bike-share-forecast.service` + `.timer` (`live_poller/syst
 in `/opt/bike-share-forecast` with its own venv (`live_poller/requirements-forecast.txt`;
 scikit-learn pinned to the version that saved the model), MemoryMax 700 MB.
 
+**Public site (since 2026-12-02):** https://toronto-bikes-nexthour.northcentralus.cloudapp.azure.com
+(the VM's free Azure name). Caddy (Ubuntu package) serves the built web app and HTTPS (Let's Encrypt,
+auto-renewed) and passes `/api/*` to `bike-share-api.service` (uvicorn on 127.0.0.1:8000, a throwaway
+user in the `poller` group with read-only access to `/var/lib/bike-share-gbfs/live`, MemoryMax 650 MB;
+about 440 MB in use after warm-up, peak 541 MB). Azure firewall rule `allow-https-web` opens 80/443.
+Deploy: `powershell -ExecutionPolicy Bypass -File live_poller\deploy_api.ps1` (builds `web/`, ships the
+API code, the replay data and `live_poller/Caddyfile`; site name in gitignored `live_poller/site_host.txt`).
+
 The API reads `LIVE_DATA_DIR` (default `data/live`). Live is the map's default mode; if the API
 has no poller data (`/api/live` 503) the map falls back to the replay.
 
@@ -99,4 +107,4 @@ has no poller data (`/api/live` 503) the map falls back to the replay.
 2. ~~Retrain on data through Sep 2026 with `lag_168h` sometimes missing~~ done 2026-12-02
    (`ROBUST_RETRAIN.md`).
 3. Use the live inventory to flag empty-station hours (censored demand) in training.
-4. Public deploy (Phase D step 4): API on the VM reading `/var/lib/bike-share-gbfs/live` directly.
+4. ~~Public deploy: API on the VM reading the poller's folder directly~~ done 2026-12-02 (below).

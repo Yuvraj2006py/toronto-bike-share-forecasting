@@ -1,0 +1,29 @@
+# Public front door on the poller VM: HTTPS (certificate from Let's Encrypt, renewed by Caddy),
+# the built web app, and /api/* passed to the API on localhost. SITE_ADDRESS is replaced at deploy
+# time from live_poller/site_host.txt (gitignored), e.g. <label>.northcentralus.cloudapp.azure.com.
+SITE_ADDRESS {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		root * /opt/bike-share-api/web
+		# the app routes /ops itself: unknown paths get the app, files get served
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# location only for this site (the rider app asks; it never leaves the phone)
+		Permissions-Policy "geolocation=(self), camera=(), microphone=()"
+		-Server
+	}
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=604800"
+}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePrefersDark } from '../lib/basemap'
 import type { ReactNode, Ref, RefObject } from 'react'
 import type { StationAccuracy, StationFeature, StationResponse } from '../api/types'
 import { colorFor } from '../lib/colors'
@@ -102,6 +103,7 @@ function StationRows({ rows, scaleMax, onSelect }: {
   onSelect: (id: number) => void
 }) {
   const top = rows[0]?.properties.gbm_pred ?? 0
+  const dark = usePrefersDark()
   return (
     <ol className="busiest" id="station-list">
       {rows.map((f) => {
@@ -127,7 +129,7 @@ function StationRows({ rows, scaleMax, onSelect }: {
               <span
                 className="busiest__meter"
                 aria-hidden="true"
-                style={{ inlineSize: `${top > 0 ? Math.max(4, (v / top) * 100) : 0}%`, background: colorFor(v, scaleMax) }}
+                style={{ inlineSize: `${top > 0 ? Math.max(4, (v / top) * 100) : 0}%`, background: colorFor(v, scaleMax, dark) }}
               />
             </button>
           </li>

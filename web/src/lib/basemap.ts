@@ -1,5 +1,6 @@
 import { setWorkerUrl } from 'maplibre-gl'
 import type { Map as MlMap } from 'maplibre-gl'
+import { useEffect, useState } from 'react'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
 // Explicit worker URL: nginx must serve .mjs as application/javascript (see nginx.conf).
@@ -15,6 +16,18 @@ export function reducedMotion(): boolean {
 export const DARK_QUERY = '(prefers-color-scheme: dark)'
 export const prefersDark = () => window.matchMedia(DARK_QUERY).matches
 
+/** Follows the device between light and dark (every view does; there is no app switch). */
+export function usePrefersDark(): boolean {
+  const [dark, setDark] = useState(prefersDark)
+  useEffect(() => {
+    const q = window.matchMedia(DARK_QUERY)
+    const on = () => setDark(q.matches)
+    q.addEventListener('change', on)
+    return () => q.removeEventListener('change', on)
+  }, [])
+  return dark
+}
+
 const LIGHT = { ground: '#f8f8f8', water: '#dfe6e8', park: '#e9efe9', building: '#ececec', casing: '#e2e2e2',
   road: '#ffffff', label: '#4a4a4a', halo: 'rgba(255,255,255,0.8)',
   area: '#f2f2f0', rail: '#dddddd', railDash: '#fafafa', aeroway: '#e8e8e8' }
@@ -24,7 +37,7 @@ const DARK = { ground: '#141414', water: '#1b262b', park: '#18211b', building: '
 
 // Retint the basemap to the app's ground: a quiet city where only the data carries colour.
 // Labels follow the cartography rule for a vector map: text against the ground, a semi-transparent
-// halo of the ground colour. Dark is the same map at night (rider views follow the device).
+// halo of the ground colour. Dark is the same map at night (every view follows the device).
 // Unknown layer names are skipped.
 export function tintBasemap(map: MlMap, dark = false) {
   const c = dark ? DARK : LIGHT
@@ -49,6 +62,10 @@ export function tintBasemap(map: MlMap, dark = false) {
     else if (layer.type === 'line' && /casing/.test(id)) set(id, 'line-color', c.casing)
     else if (layer.type === 'line' && /road|highway|street|path|bridge|tunnel/.test(id)) set(id, 'line-color', c.road)
     else if (layer.type === 'symbol') {
+      // route shields are white plates: at night they glare over the data
+      if (/shield/.test(id)) {
+        try { map.setLayoutProperty(id, 'visibility', dark ? 'none' : 'visible') } catch { /* no such layer */ }
+      }
       set(id, 'text-color', c.label)
       set(id, 'text-halo-color', c.halo)
       set(id, 'text-halo-width', 1.2)

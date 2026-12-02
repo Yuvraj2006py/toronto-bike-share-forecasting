@@ -1,5 +1,5 @@
 import type { OpsList, OpsStation, RecordCheck, RecordDay } from '../api/types'
-import { plural } from './riderText'
+import { plural } from './text'
 
 /** Wording for the operator view. Terms (bring, clear, riders turned away) are in GLOSSARY.md. */
 

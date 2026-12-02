@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RAMP, colorFor, relativeLuminance } from './colors'
+import { RAMP, RAMP_DARK, colorFor, rampGradientCss, relativeLuminance } from './colors'
 
 describe('demand ramp', () => {
   it('gets darker at every stop so order survives colour-vision deficiency', () => {
@@ -24,5 +24,21 @@ describe('demand ramp', () => {
 
   it('treats missing values as the lowest colour', () => {
     expect(colorFor(null, 10)).toBe(RAMP[0]?.color)
+  })
+})
+
+describe('night ramp (dark appearance)', () => {
+  it('gets lighter at every stop: on a dark ground, brighter reads as busier', () => {
+    const lum = RAMP_DARK.map((stop) => relativeLuminance(stop.color))
+    for (let i = 1; i < lum.length; i += 1) {
+      expect(lum[i]).toBeGreaterThan(lum[i - 1] ?? 0)
+    }
+  })
+
+  it('is used for colours and the legend when dark is asked for', () => {
+    expect(colorFor(0, 10, true)).toBe(RAMP_DARK[0]?.color)
+    expect(colorFor(50, 10, true)).toBe(RAMP_DARK[RAMP_DARK.length - 1]?.color)
+    expect(rampGradientCss(true)).toContain(RAMP_DARK[0]!.color)
+    expect(rampGradientCss()).toContain(RAMP[0]!.color)
   })
 })

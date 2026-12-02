@@ -1,3 +1,7 @@
+> **Superseded (2026-12-02).** The project is a portfolio piece, desktop only: the rider views were built,
+> simplified to one Ride screen, then removed (in git history, commit before the removal). The site is the
+> 3D city plus `/ops`. Kept for the record.
+
 # Rider app: use cases, end to end
 
 Status: **built 2026-12-01** (use cases 1–5; decisions: a web app first, station names and map

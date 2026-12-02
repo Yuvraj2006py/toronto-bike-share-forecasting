@@ -314,13 +314,14 @@ export function MapAppProvider({ children }: { children: ReactNode }) {
     setRequest((r) => ({ hour: next, nonce: r.nonce + 1 }))
   }, [setSource])
 
+  // Not through setSource: it queues "stop playing", and the flip after it then turned every
+  // Pause back into Play (the Pause button never paused).
   const togglePlay = useCallback(() => {
-    setSource('replay')
-    setPlaying((p) => {
-      if (!p) setPlaySession((n) => n + 1)
-      return !p
-    })
-  }, [setSource])
+    setSourceState('replay')
+    writeSource('replay')
+    if (!playing) setPlaySession((n) => n + 1)
+    setPlaying(!playing)
+  }, [playing])
 
   const step = useCallback(
     (delta: number) => {

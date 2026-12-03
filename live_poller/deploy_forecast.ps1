@@ -60,4 +60,4 @@ ssh -i $Key -o BatchMode=yes $HostName $remote
 if ($LASTEXITCODE -ne 0) { throw "remote install failed (exit $LASTEXITCODE)" }
 Remove-Item $tgz
 Remove-Item -Recurse -Force $stage
-Write-Host "Done. The forecast runs at :03 past every hour on $HostName."
+Write-Host "Done. The forecast runs at :03 and :50 past every hour on $HostName."

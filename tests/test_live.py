@@ -289,3 +289,37 @@ def test_repeated_hour_when_clocks_fall_back_is_left_out():
     h = dep.hourly_flow(s)
     one_am = h[h["hour_ts"] == pd.Timestamp("2027-11-07 01:00")].iloc[0]
     assert not one_am["complete"] and np.isnan(one_am["departures"]) and np.isnan(one_am["arrivals"])
+
+
+def test_the_job_forecasts_the_hour_in_progress_until_50_past_then_the_next_one():
+    # 9:12 Toronto (14:12 UTC in December): the 9 AM hour; from 9:50 the 10 AM hour
+    assert fc.target_hour(pd.Timestamp("2026-12-03 14:12", tz="UTC")) == pd.Timestamp("2026-12-03 09:00")
+    assert fc.target_hour(pd.Timestamp("2026-12-03 14:49", tz="UTC")) == pd.Timestamp("2026-12-03 09:00")
+    assert fc.target_hour(pd.Timestamp("2026-12-03 14:50", tz="UTC")) == pd.Timestamp("2026-12-03 10:00")
+
+
+def test_the_live_block_says_which_hour_is_shown_and_how_long_is_left():
+    from src.live.store import forecast_window
+
+    now = pd.Timestamp("2026-12-03 14:12", tz="UTC")  # 9:12 Toronto
+    w = forecast_window("2026-12-03T09:00:00", now)
+    assert w == {"start": "2026-12-03T09:00:00", "end": "2026-12-03T10:00:00", "minutes_left": 48,
+                 "starts_in_min": 0, "current": True}
+    nxt = forecast_window("2026-12-03T10:00:00", pd.Timestamp("2026-12-03 14:52", tz="UTC"))
+    assert nxt["starts_in_min"] == 8 and nxt["minutes_left"] == 60 and nxt["current"] is True
+    old = forecast_window("2026-12-03T07:00:00", now)
+    assert old["current"] is False
+
+
+def test_a_live_station_carries_arrivals_and_its_chances_at_the_end_of_the_hour(live_dir, tiny_model, tiny_arrivals_model):
+    fc.run(live_dir, pd.Timestamp("2026-11-30 14:00"), tiny_model,
+           weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0},
+           arrivals_model_path=tiny_arrivals_model)
+    clock = lambda: datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)  # noqa: E731
+    app = create_app(data_dir=live_dir / "no_replay", clock=clock, live_dir=live_dir)
+    with TestClient(app) as client:
+        st = client.get("/api/live/station/7001").json()
+    assert st["predictions"]["arr_pred"] is not None
+    hour = st["outlook"]
+    assert 0 <= hour["p_bike_end"] <= 1 and 0 <= hour["p_dock_end"] <= 1
+    assert hour["minutes"] == 30  # 2:30 PM, and the forecast hour ends at 3 PM

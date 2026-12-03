@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { usePrefersDark } from '../lib/basemap'
 import { useSkyline } from '../lib/skyline'
 import { STOCK_EMPTY, STOCK_FULL, rampGradientCss } from '../lib/colors'
-import { dayHours, formatHour, formatHourShort, isWithin } from '../lib/hour'
+import { dayHours, formatHour, formatHourRange, formatHourShort, isWithin } from '../lib/hour'
 import { useMapApp } from '../state/MapAppContext'
 
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
@@ -93,13 +93,13 @@ export function TimeBar() {
       <div className="timebar__controls">
         <SourceSwitch />
         {live ? (
-          <span className="timebar__label timebar__label--live num" aria-live="polite" tabIndex={0}>{hour ? `Today, ${formatHour(hour)}` : '—'}</span>
+          <span className="timebar__label timebar__label--live num" aria-live="polite" tabIndex={0}>{hour ? `Today, ${formatHourRange(hour).slice(4)}` : '—'}</span>
         ) : (
           <>
             <button type="button" className="btn btn--secondary btn--icon timebar__prev" onClick={() => actions.step(-1)} disabled={!meta.canStepBack} aria-label="Previous hour">
               <Chevron dir="left" />
             </button>
-            <span className="timebar__label num" aria-live="polite" tabIndex={0}>{hour ? formatHour(hour) : '—'}</span>
+            <span className="timebar__label num" aria-live="polite" tabIndex={0}>{hour ? formatHourRange(hour) : '—'}</span>
             <button type="button" className="btn btn--secondary btn--icon timebar__next" onClick={() => actions.step(1)} disabled={!meta.canStepForward} aria-label="Next hour">
               <Chevron dir="right" />
             </button>

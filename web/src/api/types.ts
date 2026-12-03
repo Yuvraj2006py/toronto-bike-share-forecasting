@@ -62,6 +62,15 @@ export interface LiveScore {
 }
 
 /** Freshness and quality of the live feed and forecast. */
+/** The hour the live forecast covers, against the clock (the job forecasts the next hour from :50). */
+export interface ForecastWindow {
+  start: string
+  end: string
+  minutes_left: number
+  starts_in_min: number
+  current: boolean
+}
+
 export interface LiveInfo {
   polled_at_utc: string
   age_sec: number
@@ -69,6 +78,7 @@ export interface LiveInfo {
   forecast_hour: string | null
   forecast_generated_at_utc: string | null
   forecast_is_current: boolean
+  forecast_window?: ForecastWindow | null
   history: { hours_with_estimates: number; first_hour: string | null; lag_168h_share: number; full: boolean } | null
   recent_score: LiveScore | null
   source: string
@@ -113,6 +123,8 @@ export interface StationResponse {
     weekly_naive: number | null
     gbm_pred: number | null
     gbm_median?: number | null
+    /** live only: bikes expected to arrive this hour */
+    arr_pred?: number | null
     station_how_4w?: number | null
     poisson_pred?: number | null
   }
@@ -125,6 +137,8 @@ export interface StationResponse {
   }
   series: SeriesPoint[]
   now?: { bikes: number; docks: number; renting: boolean; polled_at_utc: string } | null
+  /** live only: chance of a bike / a free dock when the forecast hour ends */
+  outlook?: { p_bike_end: number | null; p_dock_end: number | null; minutes?: number } | null
   live?: LiveInfo
 }
 

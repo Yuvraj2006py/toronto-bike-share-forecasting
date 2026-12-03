@@ -50,6 +50,23 @@ def station_name(raw: Any) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def forecast_window(forecast_hour: str, now_utc: pd.Timestamp) -> dict[str, Any]:
+    """The hour the live forecast covers, against the clock: minutes left in it (or until it starts),
+    and whether it is current (this hour, or the next one once the :50 run has made it)."""
+    start = pd.Timestamp(forecast_hour)
+    end = start + pd.Timedelta(hours=1)
+    hour = dep.local_hour(now_utc.floor("h"))
+    now_local = hour + pd.Timedelta(minutes=now_utc.minute)
+    mins = lambda td: int(td.total_seconds() // 60)  # noqa: E731
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "minutes_left": max(0, min(60, mins(end - now_local))),
+        "starts_in_min": max(0, mins(start - now_local)),
+        "current": start in (hour, hour + pd.Timedelta(hours=1)),
+    }
+
+
 class LiveUnavailable(RuntimeError):
     pass
 
@@ -174,14 +191,15 @@ class LiveStore:
         now = pd.Timestamp(self._now()).tz_convert("UTC")
         age = max(0.0, (now - polled).total_seconds())
         fc_hour = summary.get("hour_ts")
-        current = dep.local_hour(now.floor("h"))
+        window = forecast_window(fc_hour, now) if fc_hour else None
         return {
             "polled_at_utc": polled.isoformat(),
             "age_sec": round(age),
             "stale": age > STALE_AFTER_SEC,
             "forecast_hour": fc_hour,
             "forecast_generated_at_utc": summary.get("generated_at_utc"),
-            "forecast_is_current": fc_hour is not None and pd.Timestamp(fc_hour) == current,
+            "forecast_is_current": bool(window and window["current"]),
+            "forecast_window": window,
             "history": summary.get("history"),
             "recent_score": summary.get("recent_score"),
             "source": "Bike Share Toronto GBFS (CC BY 4.0), polled every minute",
@@ -310,6 +328,7 @@ class LiveStore:
         ]
         s = status.loc[station_id] if station_id in status.index else None
         lag = (lambda c: None if forecast_row is None else _r(forecast_row.get(c)))
+        live = self.live_block()
         return {
             "station": {
                 "station_id": int(station_id),
@@ -324,6 +343,7 @@ class LiveStore:
                 "weekly_naive": None,
                 "gbm_pred": lag("gbm_pred"),
                 "gbm_median": None if forecast_row is None else _r(forecast_row.get("gbm_median"), 0),
+                "arr_pred": lag("arr_pred"),
             },
             "accuracy": None,
             "lags": {c: lag(c) for c in ("lag_1h", "lag_24h", "lag_168h", "roll_mean_24h")},
@@ -332,8 +352,20 @@ class LiveStore:
                 "bikes": int(s["bikes"]), "docks": int(s["docks"]), "renting": bool(s["renting"]),
                 "polled_at_utc": polled.isoformat(),
             },
-            "live": self.live_block(),
+            "outlook": self._station_hour_end(station_id, live["forecast_window"]),
+            "live": live,
         }
+
+    def _station_hour_end(self, station_id: int, window: dict[str, Any] | None) -> dict[str, float | int] | None:
+        """Chance of a bike and of a free dock when the forecast hour ends, read off the shared outlook
+        build (5, 10, ... 60 minutes ahead): the step nearest the end, so "by 11 AM" means 11 AM."""
+        row = next((s for s in self._outlook_hit().value["rider"]["stations"] if s["id"] == station_id), None)
+        if not row or not row["p_bike"]:
+            return None
+        steps = len(row["p_bike"])
+        to_end = 60 if window is None else window["starts_in_min"] + window["minutes_left"]
+        i = min(steps, max(1, round(to_end / GRID_STEP_MIN))) - 1
+        return {"p_bike_end": row["p_bike"][i], "p_dock_end": row["p_dock"][i], "minutes": (i + 1) * GRID_STEP_MIN}
 
     def outlook_payload(self) -> dict[str, Any]:
         """Every station: where it is, what it holds now, and the chance of a bike / a free dock at

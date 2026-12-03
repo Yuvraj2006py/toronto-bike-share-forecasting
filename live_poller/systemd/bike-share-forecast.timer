@@ -2,8 +2,10 @@
 Description=Run the live forecast a few minutes past every hour
 
 [Timer]
-# :03 gives the poller two minute-snapshots of the new hour; the nightly job runs at 00:20 UTC.
+# :03 forecasts the hour that just began (the poller has two minutes of it); :50 forecasts the
+# next hour from 50 minutes of this one (src/live/forecast.py target_hour). Nightly job: 00:20 UTC.
 OnCalendar=*-*-* *:03:00
+OnCalendar=*-*-* *:50:00
 Persistent=true
 RandomizedDelaySec=30
 

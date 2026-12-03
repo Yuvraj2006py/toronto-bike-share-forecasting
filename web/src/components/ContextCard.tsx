@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { dayType, dayTypeLabel, fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
-import { formatClock, formatDay, formatHour } from '../lib/hour'
-import { warmup } from '../lib/live'
+import { formatClock, formatDay, formatHourRange } from '../lib/hour'
+import { warmup, windowNote } from '../lib/live'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { useMapApp } from '../state/MapAppContext'
 import { Grip } from './Grip'
@@ -50,7 +50,7 @@ export function ContextCard() {
         aria-expanded={false}
         aria-controls="context-panel"
       >
-        <span className="edge-tab__time num">{ctx ? formatHour(ctx.hour_ts) : '—'}</span>
+        <span className="edge-tab__time num">{ctx ? formatHourRange(ctx.hour_ts) : '—'}</span>
         <span className="edge-tab__label">Hour and weather</span>
       </button>
     )
@@ -83,11 +83,12 @@ export function ContextCard() {
       </header>
 
       <h1 id="hero-title" className="context__time" aria-live="polite">
-        <span className="context__hour num">{ctx ? `${formatHour(ctx.hour_ts)}.` : '—'}</span>
+        <span className="context__hour num">{ctx ? `${formatHourRange(ctx.hour_ts)}.` : '—'}</span>
         <span className="context__title">
           {meta.isLive ? 'Live forecast' : 'Next-hour departures'} at {stats ? stats.stations_on_map.toLocaleString('en-CA') : '1,000+'} Toronto stations.
         </span>
       </h1>
+      {live && windowNote(live.forecast_window) && <p className="context__window">{windowNote(live.forecast_window)}</p>}
       <p className="context__day">
         {ctx ? formatDay(ctx.hour_ts) : 'Loading the city…'}
         {live && <> <LiveBadge live={live} /></>}

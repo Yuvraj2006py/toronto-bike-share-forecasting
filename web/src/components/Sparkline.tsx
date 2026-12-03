@@ -45,17 +45,18 @@ export function Sparkline({ series, actualLabel = 'Actual' }: { series: SeriesPo
 
   return (
     <figure className="spark">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Departures over the last ${series.length} hours: actual, model prediction and ${refLabel.toLowerCase()}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Bikes leaving each hour over the last ${series.length} hours, up to ${Math.round(yMax)} an hour: counted, forecast and ${refLabel.toLowerCase()}`}>
         <line x1={PAD.left} x2={W - PAD.right} y1={H - PAD.bottom} y2={H - PAD.bottom} className="spark__axis" />
         <path d={pathFor(series, refKey, yMax)} className="spark__weekly" />
-        <path d={pathFor(series, 'actual', yMax)} className="spark__actual" />
-        <path d={pathFor(series, 'gbm_pred', yMax)} className="spark__gbm" />
+        <path d={pathFor(series, 'actual', yMax)} className="spark__actual" pathLength={1} />
+        <path d={pathFor(series, 'gbm_pred', yMax)} className="spark__gbm" pathLength={1} />
         {lastY !== null && <circle cx={lastX} cy={lastY} r={3.5} className="spark__dot" />}
+        <text x={PAD.left} y={PAD.top + 2} className="spark__tick">{Math.round(yMax)} an hour</text>
         <text x={PAD.left} y={H - 4} className="spark__tick">{formatHourShort(first.hour_ts)}</text>
         <text x={W - PAD.right} y={H - 4} textAnchor="end" className="spark__tick">{formatHourShort(last.hour_ts)}</text>
       </svg>
       <ul className="spark__key" aria-hidden="true">
-        <li><i className="key key--gbm" />Model</li>
+        <li><i className="key key--gbm" />Forecast</li>
         <li><i className="key key--actual" />{actualLabel}</li>
         {hasRef && <li><i className="key key--weekly" />{refLabel}</li>}
       </ul>

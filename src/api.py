@@ -204,6 +204,8 @@ class LiveMapResponse(MapResponse):
 
 class LiveStationResponse(StationResponse):
     now: dict[str, Any] | None = None
+    # chance of a bike / a free dock when the forecast hour ends (the same chain as /ops)
+    outlook: dict[str, float | int] | None = None
     live: dict[str, Any]
 
 

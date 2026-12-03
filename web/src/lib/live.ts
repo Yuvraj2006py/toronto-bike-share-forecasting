@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { LiveInfo } from '../api/types'
+import type { ForecastWindow, LiveInfo } from '../api/types'
 
 /** "just now", "4 min ago", "2 h ago". */
 export function ageLabel(seconds: number): string {
@@ -34,4 +34,11 @@ export function warmup(live: LiveInfo | undefined): { warming: boolean; days: nu
   const h = live?.history
   if (!h) return { warming: true, days: 0 }
   return { warming: !h.full, days: Math.floor(h.hours_with_estimates / 24) }
+}
+
+/** What the live forecast covers against the clock, so it never reads like the past. */
+export function windowNote(w: ForecastWindow | null | undefined): string | null {
+  if (!w) return null
+  if (w.starts_in_min > 0) return `Forecast for the next hour, starts in ${w.starts_in_min} min.`
+  return `Forecast for this hour, ${w.minutes_left} min left.`
 }

@@ -234,12 +234,24 @@ def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
     return dep.local_hour(now_utc.floor("h"))
 
 
+# The timer runs at :03 and :50. At :03 it forecasts the hour that just began (the hour before it is
+# complete); from :50 it forecasts the next hour, with the 50 minutes seen of this one scaled to a
+# full hour (hourly_flow keeps any hour with 75% of its minutes), so the map always looks ahead.
+# The :03 run then replaces that forecast with one made from the complete hour.
+LOOKAHEAD_MIN = 50
+
+
+def target_hour(now_utc: pd.Timestamp) -> pd.Timestamp:
+    base = current_hour_local(now_utc)
+    return base + pd.Timedelta(hours=1) if now_utc.minute >= LOOKAHEAD_MIN else base
+
+
 def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
         model_path: Path = MODEL_PATH, weather: dict | None = None,
         hourly: pd.DataFrame | None = None, arrivals_model_path: Path | None = ARRIVALS_MODEL_PATH) -> dict:
     t0 = time.time()
     now_utc = pd.Timestamp.now(tz="UTC")
-    target = target if target is not None else current_hour_local(now_utc)
+    target = target if target is not None else target_hour(now_utc)
     if hourly is None:
         hourly = update_hourly(live_dir, now_utc)
     feats = history_features(hourly, target)

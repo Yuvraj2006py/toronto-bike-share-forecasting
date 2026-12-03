@@ -61,6 +61,25 @@ a scrolling marketing page.
 >   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
 >   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
 
+> **Station panel for a newcomer, and the hour ahead (2026-12-03).** Someone who walks in should
+> read the answer, not decode a dashboard. The panel now leads with one sentence ("About 4 bikes
+> leave and 7 arrive, 10-11 AM."), then what it means by the end of the hour ("About 51 bikes by
+> 11 AM. Should have bikes and free docks all hour."), amber only when the chance-of-a-bike chain
+> says under 70% (`web/src/lib/stationText.ts`, tested). The chance is read at the grid step
+> nearest the end of the forecast hour, so "by 11 AM" means 11 AM. Model inputs sit behind "How this
+> forecast was made"; the track record is two plain sentences. Rejected: the compare grid and
+> "most likely exact count", which read as jargon. Every hour shows as a range ("Thu 10-11 AM"),
+> and a second forecast run at :50 forecasts the next hour, so the map looks ahead instead of
+> describing an hour that is nearly over (`src/live/forecast.py` target_hour, timer at :03 and :50).
+
+> **Fly to a station (2026-12-02).** Picking a station (map, list or a `?station=` link) swoops the
+> camera down and lands at street level (zoom 15.6, pitch 64), turned to look along the street grid
+> from the nearest side plus 20 degrees, so the street reads as a canyon; then it drifts round the
+> station at 4 degrees a second until the map is touched (`web/src/lib/camera.ts`, tested). The
+> station's chart lines draw in as it lands. Once per pick (it used to re-fly every hour during
+> "Play the day"); the downtown time-lapse orbit steps aside while a station is picked; Reduce Motion
+> jumps there with no orbit and no draw-in. Rejected first pass: the stock map fly-to.
+
 > **Skyline and ride flows (2026-12-02).** Two additions to the desktop 3D city:
 >
 > - **Skyline at city zoom** (`web/src/lib/blocks.ts`, tested): stations summed into ~420 m blocks on

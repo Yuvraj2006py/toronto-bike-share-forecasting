@@ -34,3 +34,15 @@ describe('live helpers', () => {
     })
   })
 })
+
+describe('how long the live forecast has left', () => {
+  it('says whether it is this hour or the next, and the minutes', async () => {
+    const { windowNote } = await import('./live')
+    const w = (starts_in_min: number, minutes_left: number) => ({
+      start: '2026-12-03T09:00:00', end: '2026-12-03T10:00:00', starts_in_min, minutes_left, current: true })
+    expect(windowNote(w(0, 48))).toBe('Forecast for this hour, 48 min left.')
+    expect(windowNote(w(8, 60))).toBe('Forecast for the next hour, starts in 8 min.')
+    expect(windowNote(w(0, 1))).toBe('Forecast for this hour, 1 min left.')
+    expect(windowNote(null)).toBeNull()
+  })
+})

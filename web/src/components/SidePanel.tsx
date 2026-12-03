@@ -3,25 +3,14 @@ import { usePrefersDark } from '../lib/basemap'
 import type { ReactNode, Ref, RefObject } from 'react'
 import type { StationAccuracy, StationFeature, StationResponse } from '../api/types'
 import { colorFor } from '../lib/colors'
-import { fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
-import { formatHour } from '../lib/hour'
+import { fmt, precipLabel, tempLabel, windLabel } from '../lib/context'
+import { formatHourRange } from '../lib/hour'
+import { flowHeadline, outlookLine, replayVerdict, trackRecordLines } from '../lib/stationText'
 import type { FloatingPanel } from '../lib/useFloatingPanel'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { dataOf, useMapApp } from '../state/MapAppContext'
 import { Grip } from './Grip'
 import { Sparkline } from './Sparkline'
-
-function errorPhrase(pred: number | null, actual: number | null): string {
-  if (pred === null || actual === null) return 'n/a'
-  const diff = pred - actual
-  if (Math.abs(diff) < 0.5) return 'within half a ride'
-  return `${Math.abs(diff).toFixed(1)} ${diff > 0 ? 'over' : 'under'}`
-}
-
-function pct(a: number, b: number): string {
-  const d = ((a - b) / b) * 100
-  return `${d > 0 ? '+' : ''}${d.toFixed(0)}%`
-}
 
 function Icon({ d }: { d: string }) {
   return (
@@ -77,22 +66,11 @@ function SideFrame({ panelRef, panel, id, className, labelledBy, gripLabel, titl
 }
 
 function TrackRecord({ acc, windowLabel }: { acc: StationAccuracy; windowLabel: string }) {
-  const baseName = acc.baseline === 'station_how_4w' ? 'the 4-week average' : 'copying last week'
-  const better = acc.gbm_mae !== null && acc.baseline_mae !== null && acc.gbm_mae < acc.baseline_mae
   return (
     <section className="block" aria-labelledby="track-title">
-      <h3 id="track-title">Track record, {windowLabel}</h3>
-      <dl className="facts">
-        <div><dt>Model is usually off by</dt><dd className="num">{fmt(acc.gbm_mae, 2)} rides/h</dd></div>
-        <div><dt>{better ? 'Better than' : 'Compared with'} {baseName}</dt><dd className="num">{fmt(acc.baseline_mae, 2)} rides/h</dd></div>
-        <div>
-          <dt>Rides predicted / actual</dt>
-          <dd className="num">
-            {fmtCount(acc.predicted_total)} / {fmtCount(acc.actual_total)}
-            {acc.predicted_total !== null && acc.actual_total ? <span className="facts__aside"> {pct(acc.predicted_total, acc.actual_total)}</span> : null}
-          </dd>
-        </div>
-      </dl>
+      <h3 id="track-title">How good is the forecast here?</h3>
+      {trackRecordLines(acc).map((line) => <p key={line} className="track__line">{line}</p>)}
+      <p className="side__hint">Over {windowLabel}, {acc.hours.toLocaleString('en-CA')} hours.</p>
     </section>
   )
 }
@@ -178,8 +156,8 @@ export function BusiestList() {
       className="side--list"
       labelledBy="busiest-title"
       gripLabel="the station list"
-      title="Busiest this hour"
-      meta="Expected departures"
+      title={meta.hour ? `Busiest, ${formatHourRange(meta.hour).slice(4)}` : 'Busiest stations'}
+      meta="Bikes expected to leave"
       open={state.listOpen}
       actions={
         <>
@@ -243,108 +221,67 @@ function StockNow({ now, capacity }: { now: NonNullable<StationResponse['now']>;
   )
 }
 
+/** The model's inputs, for whoever wants them: closed by default so the answer reads first. */
+function HowMade({ data, live }: { data: StationResponse; live: boolean }) {
+  const { lags, context: ctx, station } = data
+  return (
+    <details className="how">
+      <summary>How this forecast was made</summary>
+      <p className="side__hint">
+        A model trained on years of City trip records looks at this station&rsquo;s recent hours, the time,
+        the day and the weather forecast.{live ? ' Live rides are counted from the feed&rsquo;s bike counts; the City publishes real trips months later.' : ''}
+      </p>
+      <dl className="facts">
+        <div><dt>Bikes that left last hour</dt><dd className="num">{fmt(lags.lag_1h, 0)}</dd></div>
+        <div><dt>Same hour yesterday</dt><dd className="num">{fmt(lags.lag_24h, 0)}</dd></div>
+        <div><dt>Same hour last week</dt><dd className="num">{lags.lag_168h === null ? 'not yet' : fmt(lags.lag_168h, 0)}</dd></div>
+        <div><dt>Average over the last day</dt><dd className="num">{fmt(lags.roll_mean_24h, 1)} an hour</dd></div>
+        <div><dt>Weather</dt><dd className="num">{tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}</dd></div>
+        <div><dt>Docks at this station</dt><dd className="num">{station.capacity ?? 'n/a'}</dd></div>
+      </dl>
+    </details>
+  )
+}
+
 function LiveStationBody({ data }: { data: StationResponse }) {
-  const { predictions: p, lags, context: ctx, station } = data
+  const { predictions: p, context: ctx } = data
+  const dep = p.gbm_pred ?? 0
+  const arr = p.arr_pred ?? null
+  const outlook = data.now ? outlookLine(data.now, dep, arr, data.outlook ?? null, ctx.hour_ts) : null
   return (
     <>
-      {data.now && <StockNow now={data.now} capacity={station.capacity} />}
-      <div className="forecast">
-        <div className="figure">
-          <span className="figure__value num">{fmt(p.gbm_pred)}</span>
-          <span className="figure__label">bikes expected to leave, {formatHour(ctx.hour_ts)}</span>
-          {p.gbm_median !== undefined && (
-            <span className="figure__sub">
-              Most likely exact count <strong className="num">{fmt(p.gbm_median ?? null, 0)}</strong>
-            </span>
-          )}
-        </div>
+      {data.now && <StockNow now={data.now} capacity={data.station.capacity} />}
+      <div className="answer">
+        <p className="answer__headline">{flowHeadline(dep, arr, ctx.hour_ts)}</p>
+        {outlook && <p className="answer__outlook" data-tone={outlook.tone}>{outlook.text}</p>}
       </div>
       <section className="block" aria-labelledby="spark-title">
-        <h3 id="spark-title">Last 24 hours</h3>
-        <Sparkline series={data.series} actualLabel="Estimated" />
-        <p className="side__hint">Rides here are estimated from the feed's bike counts (the City publishes real trips months later).</p>
+        <h3 id="spark-title">Bikes leaving each hour</h3>
+        <Sparkline key={data.station.station_id} series={data.series} actualLabel="Counted" />
       </section>
-      <section className="block" aria-labelledby="inputs-title">
-        <h3 id="inputs-title">What the model looked at</h3>
-        <dl className="facts">
-          <div><dt>Previous hour</dt><dd className="num">{fmt(lags.lag_1h, 0)}</dd></div>
-          <div><dt>Same hour yesterday</dt><dd className="num">{fmt(lags.lag_24h, 0)}</dd></div>
-          <div><dt>Same hour last week</dt><dd className="num">{lags.lag_168h === null ? 'not yet' : fmt(lags.lag_168h, 0)}</dd></div>
-          <div><dt>24-hour average</dt><dd className="num">{fmt(lags.roll_mean_24h, 2)}</dd></div>
-          <div><dt>Weather forecast</dt><dd className="num">{tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}</dd></div>
-          <div><dt>Docks</dt><dd className="num">{station.capacity ?? 'n/a'}</dd></div>
-        </dl>
-      </section>
+      <HowMade data={data} live />
     </>
   )
 }
 
 function StationBody({ data, windowLabel }: { data: StationResponse; windowLabel: string }) {
   if (data.live) return <LiveStationBody data={data} />
-  const { predictions: p, lags, context: ctx, station } = data
-  const hasBaseline = p.station_how_4w !== undefined
-  const basePred = hasBaseline ? (p.station_how_4w ?? null) : p.weekly_naive
-  const baseLabel = hasBaseline ? 'the 4-week average' : 'copying last week'
+  const { predictions: p, context: ctx } = data
+  const verdict = replayVerdict(p.gbm_pred, p.actual)
   return (
     <>
-      <div className="forecast">
-        <div className="figure">
-          <span className="figure__value num">{fmt(p.gbm_pred)}</span>
-          <span className="figure__label">bikes expected to leave, {formatHour(ctx.hour_ts)}</span>
-          {p.gbm_median !== undefined && (
-            <span className="figure__sub">
-              Most likely exact count <strong className="num">{fmt(p.gbm_median ?? null, 0)}</strong>
-            </span>
-          )}
-        </div>
-
-        <dl className="compare">
-          <div>
-            <dt>Actual</dt>
-            <dd className="num">{fmt(p.actual, 0)}</dd>
-          </div>
-          {hasBaseline ? (
-            <div>
-              <dt>4-week average</dt>
-              <dd className="num">{fmt(p.station_how_4w ?? null)}</dd>
-            </div>
-          ) : (
-            <div>
-              <dt>Poisson</dt>
-              <dd className="num">{fmt(p.poisson_pred ?? null)}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Last week</dt>
-            <dd className="num">{fmt(p.weekly_naive, 0)}</dd>
-          </div>
-        </dl>
-        <p className="verdict">
-          The model was <strong>{errorPhrase(p.gbm_pred, p.actual)}</strong>; {baseLabel} was{' '}
-          <strong>{errorPhrase(basePred, p.actual)}</strong>.
-        </p>
+      <div className="answer">
+        <p className="answer__headline">{flowHeadline(p.gbm_pred ?? 0, null, ctx.hour_ts)}</p>
+        {verdict && <p className="answer__outlook" data-tone="ok">{verdict}</p>}
       </div>
 
       <section className="block" aria-labelledby="spark-title">
-        <h3 id="spark-title">Last 24 hours</h3>
-        <Sparkline series={data.series} />
+        <h3 id="spark-title">Bikes leaving each hour</h3>
+        <Sparkline key={data.station.station_id} series={data.series} />
       </section>
 
-      <section className="block" aria-labelledby="inputs-title">
-        <h3 id="inputs-title">What the model looked at</h3>
-        <dl className="facts">
-          <div><dt>Previous hour</dt><dd className="num">{fmt(lags.lag_1h, 0)}</dd></div>
-          <div><dt>Same hour yesterday</dt><dd className="num">{fmt(lags.lag_24h, 0)}</dd></div>
-          <div><dt>Same hour last week</dt><dd className="num">{fmt(lags.lag_168h, 0)}</dd></div>
-          <div><dt>24-hour average</dt><dd className="num">{fmt(lags.roll_mean_24h, 2)}</dd></div>
-          <div><dt>Weather</dt><dd className="num">{tempLabel(ctx.temp_c)}, {precipLabel(ctx.precip_mm).toLowerCase()}, {windLabel(ctx.wind_speed_kmh)}</dd></div>
-          <div><dt>Docks</dt><dd className="num">{station.capacity ?? 'n/a'}</dd></div>
-        </dl>
-      </section>
+      <HowMade data={data} live={false} />
       {data.accuracy && <TrackRecord acc={data.accuracy} windowLabel={windowLabel} />}
-      <p className="side__hint">
-        One hour ahead: the forecast uses rides up to the previous hour, so it never sees this hour's count.
-      </p>
     </>
   )
 }

@@ -52,3 +52,13 @@ describe('nextInDay', () => {
     expect(nextInDay('2024-09-30T23:00:00', '2024-09-30T05:00:00', max)).toBe('2024-09-30T05:00:00')
   })
 })
+
+describe('the forecast hour as a range', () => {
+  it('names the hour it covers, start to end', async () => {
+    const { formatHourRange } = await import('./hour')
+    expect(formatHourRange('2026-12-03T09:00:00')).toBe('Thu 9–10 AM')
+    expect(formatHourRange('2026-12-03T11:00:00')).toBe('Thu 11 AM–12 PM')
+    expect(formatHourRange('2026-12-03T12:00:00')).toBe('Thu 12–1 PM')
+    expect(formatHourRange('2026-12-03T23:00:00')).toBe('Thu 11 PM–12 AM')
+  })
+})

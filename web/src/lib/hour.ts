@@ -69,3 +69,14 @@ export function formatDay(iso: string): string {
 }
 
 export const formatClock = formatHour
+
+/** The hour a forecast covers, start to end: "Thu 9–10 AM", "Thu 11 AM–12 PM". */
+export function formatHourRange(iso: string): string {
+  const d = toWall(iso)
+  const h0 = d.getUTCHours()
+  const h1 = (h0 + 1) % 24
+  const h12 = (h: number) => (h % 12 === 0 ? 12 : h % 12)
+  const ap = (h: number) => (h < 12 ? 'AM' : 'PM')
+  const range = ap(h0) === ap(h1) ? `${h12(h0)}–${h12(h1)} ${ap(h1)}` : `${h12(h0)} ${ap(h0)}–${h12(h1)} ${ap(h1)}`
+  return `${WEEKDAYS[d.getUTCDay()]} ${range}`
+}

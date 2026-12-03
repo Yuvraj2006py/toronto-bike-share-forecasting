@@ -14,6 +14,7 @@ import { readCameraParam } from '../lib/urlState'
 import { flowCaption } from '../lib/arcs'
 import { api } from '../api/client'
 import { FLOW_LAYER, FlowLayer } from './flowLayer'
+import { STATION_ORBIT_DEG_PER_S, stationCamera } from '../lib/camera'
 import { fmt } from '../lib/context'
 import { PLAY_STEP_MS, useMapApp } from '../state/MapAppContext'
 
@@ -263,6 +264,8 @@ export function MapView() {
   const columnsRef = useRef<ColumnCollection | null>(null)
   const blocksRef = useRef<BlockCollection | null>(null)
   const flowLayerRef = useRef<FlowLayer | null>(null)
+  const flownToRef = useRef<number | null>(null) // fly once per pick, not again on every hour change
+  const [orbitingId, setOrbitingId] = useState<number | null>(null) // the station the camera drifts round
   // ?flows=1 in a shared link opens with the ride flows on
   const [flowsOn, setFlowsOn] = useState(() => new URLSearchParams(window.location.search).get('flows') === '1')
   const [flowInfo, setFlowInfo] = useState<{ count: number; shown: number; total: number } | null>(null)
@@ -540,7 +543,7 @@ export function MapView() {
   // (about 3 degrees a second), the one continuous motion on the page; it pauses with the play button.
   useEffect(() => {
     const map = mapRef.current
-    if (!ready || !map || !state.playing || mode !== '3d' || orbitHeld || reducedMotion()) return
+    if (!ready || !map || !state.playing || mode !== '3d' || orbitHeld || state.selection || reducedMotion()) return
     let frame = 0
     let last = performance.now()
     const turn = (now: number) => {
@@ -551,7 +554,29 @@ export function MapView() {
     }
     frame = requestAnimationFrame(turn)
     return () => cancelAnimationFrame(frame)
-  }, [ready, state.playing, mode, orbitHeld])
+  }, [ready, state.playing, mode, orbitHeld, state.selection])
+
+  // After landing on a station: drift slowly round it, like a drone, until the person touches the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map || orbitingId === null || mode !== '3d' || reducedMotion()) return
+    let frame = 0
+    let last = performance.now()
+    const turn = (now: number) => {
+      const dt = Math.min(64, now - last)
+      last = now
+      if (selectedIdRef.current !== orbitingId) return // picked another station or closed it
+      if (!map.isMoving()) map.setBearing(map.getBearing() + (dt / 1000) * STATION_ORBIT_DEG_PER_S)
+      frame = requestAnimationFrame(turn)
+    }
+    const stop = () => setOrbitingId(null)
+    for (const ev of ['mousedown', 'touchstart', 'wheel', 'dragstart'] as const) map.on(ev, stop)
+    frame = requestAnimationFrame(turn)
+    return () => {
+      cancelAnimationFrame(frame)
+      for (const ev of ['mousedown', 'touchstart', 'wheel', 'dragstart'] as const) map.off(ev, stop)
+    }
+  }, [ready, orbitingId, mode])
 
   // 3D columns + buildings, or flat dots seen from above.
   useEffect(() => {
@@ -584,19 +609,30 @@ export function MapView() {
     selectedIdRef.current = id
     if (id !== null) map.setFeatureState({ source: COLUMNS, id }, { selected: true })
     map.setFilter(SELECTED_LAYER, ['==', ['get', 'station_id'], id ?? -1])
-    if (selection?.origin !== 'list' || !features) return
-    const feature = features.features.find((f) => f.properties.station_id === selection.stationId)
+    if (id === null) {
+      flownToRef.current = null
+      return
+    }
+    // Fly to a station picked on the map, in the list or in a shared link (?station=), once per pick;
+    // on first load the flight takes over from the intro's fly-in.
+    if (flownToRef.current === id || !features) return
+    const feature = features.features.find((f) => f.properties.station_id === id)
     if (!feature) return
-    const sideCollapsed = document.documentElement.dataset.sideCollapsed === '1'
-    const contextCollapsed = document.documentElement.dataset.contextCollapsed === '1'
-    map.flyTo({
-      center: feature.geometry.coordinates,
-      zoom: Math.max(map.getZoom(), mode === '3d' ? 14.6 : 13.5),
-      pitch: mode === '3d' ? 62 : 0,
-      duration: reducedMotion() ? 0 : 1400,
-      padding: window.innerWidth < 640
-        ? { top: 0, bottom: window.innerHeight * 0.45, left: 0, right: 0 }
-        : { top: 0, bottom: 0, left: contextCollapsed ? 48 : 380, right: sideCollapsed ? 48 : 400 },
+    flownToRef.current = id
+    const cam = stationCamera(feature.geometry.coordinates, map.getBearing(), map.getZoom(), mode, {
+      narrow: window.innerWidth < 640,
+      contextCollapsed: document.documentElement.dataset.contextCollapsed === '1',
+      sideCollapsed: document.documentElement.dataset.sideCollapsed === '1',
+      height: window.innerHeight,
+    })
+    if (reducedMotion()) {
+      map.jumpTo(cam)
+      return
+    }
+    // a swoop: out a little, round, and down to street level, turning to look along the street grid
+    map.flyTo({ ...cam, duration: 2000, curve: 1.3, essential: true })
+    map.once('moveend', () => {
+      if (selectedIdRef.current === id) setOrbitingId(id)
     })
   }, [ready, selection, features, mode])
 

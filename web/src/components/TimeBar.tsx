@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { usePrefersDark } from '../lib/basemap'
+import { useSkyline } from '../lib/skyline'
 import { STOCK_EMPTY, STOCK_FULL, rampGradientCss } from '../lib/colors'
 import { dayHours, formatHour, formatHourShort, isWithin } from '../lib/hour'
 import { useMapApp } from '../state/MapAppContext'
@@ -15,16 +16,19 @@ function Chevron({ dir }: { dir: 'left' | 'right' }) {
 export function Legend() {
   const { meta } = useMapApp()
   const dark = usePrefersDark()
+  // zoomed out, the map shows blocks (sums of their stations) on their own scale: the legend follows
+  const skyline = useSkyline()
+  const scaleMax = skyline.on ? skyline.scale : meta.scaleMax
   return (
-    <div className="legend" aria-label={`Colour scale: predicted departures in the next hour, from 0 to ${meta.scaleMax.toFixed(0)} or more`}>
-      <span className="legend__title">Expected departures</span>
+    <div className="legend" aria-label={`Colour scale: predicted departures in the next hour${skyline.on ? ' per block of about 400 metres' : ''}, from 0 to ${scaleMax.toFixed(0)} or more`}>
+      <span className="legend__title">{skyline.on ? 'Expected departures per block' : 'Expected departures'}</span>
       <span className="legend__ramp" style={{ background: rampGradientCss(dark) }} aria-hidden="true" />
       <span className="legend__ticks num" aria-hidden="true">
         <span>0</span>
-        <span>{(meta.scaleMax / 2).toFixed(0)}</span>
-        <span>{meta.scaleMax.toFixed(0)}+</span>
+        <span>{(scaleMax / 2).toFixed(0)}</span>
+        <span>{scaleMax.toFixed(0)}+</span>
       </span>
-      {meta.isLive && (
+      {meta.isLive && !skyline.on && (
         <span className="legend__stock">
           <span><i style={{ borderColor: STOCK_EMPTY }} aria-hidden="true" />No bikes</span>
           <span><i style={{ borderColor: STOCK_FULL }} aria-hidden="true" />No docks</span>

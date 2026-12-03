@@ -61,6 +61,23 @@ a scrolling marketing page.
 >   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
 >   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
 
+> **Skyline and ride flows (2026-12-02).** Two additions to the desktop 3D city:
+>
+> - **Skyline at city zoom** (`web/src/lib/blocks.ts`, tested): stations summed into ~420 m blocks on
+>   Toronto's own street grid (the camera's -17 degrees), each a tower; they sink into the station
+>   columns as you zoom in (12.5 to 13.0). Rejected first idea: hexagon bins (the stock deck.gl look).
+>   Blocks have their own colour scale and the legend says "per block"; they add up to the city total.
+> - **Ride flows** (`src/v2026/flows.py`, `web/src/components/flowLayer.ts`, `web/src/lib/arcs.ts`,
+>   tested): in Replay, "Ride flows" draws the hour's busiest area-to-area connections (~1.2 km areas;
+>   station pairs were almost all single rides) as arcs rising over the city, in a MapLibre custom 3D
+>   layer with depth (no new library). Width carries the rides (square root); a pulse runs start to
+>   end (none under Reduce Motion); colour is a neutral light, apart from the green of demand and the
+>   red/blue stock rings; the skyline dims to a backdrop while flows are on. The caption states the
+>   share shown ("the 60 busiest connections between areas, 54% of 3,387 rides"). Replay only: the live
+>   feed says a bike left, not where it went.
+> - **Share links:** `?cam=lon,lat,zoom,pitch,bearing`, `?hour=2026-08-05T08:00`, `?source=replay`,
+>   `?flows=1` (also what the screenshots use).
+
 > **Desktop only (2026-12-02, later the same day).** The user decided the project is a portfolio piece:
 > the rider views below were removed, the site opens full screen on the 3D city (no top bar), and
 > `/ops` stays. Next: hackathon-level polish of the city (`reports/v2026/phase_d/FRONTEND_PLAN.md`).

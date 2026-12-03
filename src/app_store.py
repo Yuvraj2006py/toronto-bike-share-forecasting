@@ -20,6 +20,7 @@ from src.app_data import build_hour_context
 PREDS_FILE = "app_hourly_preds.parquet"  # v2026 (src/v2026/app_prep.py)
 STATIONS_FILE = "stations_geo.parquet"
 META_FILE = "app_meta.json"
+FLOWS_FILE = "app_flows.parquet"  # src/v2026/flows.py; optional
 
 # Shown in the station panel when present. v2026 has the median and the 4-week baseline;
 # the POC has the Poisson GLM instead.
@@ -86,6 +87,7 @@ class AppStore:
     preds: pd.DataFrame
     stations: pd.DataFrame
     meta: dict[str, Any]
+    flows: pd.DataFrame | None = None  # area-to-area ride flows per hour, for the map's arcs
 
     @classmethod
     def load(cls, data_dir: Path) -> AppStore:
@@ -100,7 +102,9 @@ class AppStore:
         stations = pd.read_parquet(stations_path).set_index("station_id")
         meta_path = data_dir / META_FILE
         meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
-        return cls(preds=preds, stations=stations, meta=meta)
+        flows_path = data_dir / FLOWS_FILE
+        flows = pd.read_parquet(flows_path) if flows_path.exists() else None
+        return cls(preds=preds, stations=stations, meta=meta, flows=flows)
 
     def __post_init__(self) -> None:
         # app_prep writes the rows in this order already; sorting anyway would copy 1.5M rows
@@ -253,6 +257,24 @@ class AppStore:
                 {"hour_ts": ts.isoformat(), "predicted_total": _round(p, 1), "actual_total": _round(a, 0)}
                 for ts, p, a in zip(totals.index, totals["predicted_total"], totals["actual_total"])
             ],
+        }
+
+    def flows_payload(self, hour: pd.Timestamp) -> dict[str, Any]:
+        """The hour's drawn connections (busiest first) and how many of its rides they carry."""
+        key = pd.Timestamp(hour)
+        rows = self.flows[self.flows["hour_ts"] == key] if self.flows is not None else None
+        if rows is None or rows.empty:
+            return {"hour_ts": key.isoformat(), "flows": [], "shown_trips": 0, "hour_trips": 0}
+        rows = rows.sort_values("trips", ascending=False)
+        return {
+            "hour_ts": key.isoformat(),
+            "flows": [
+                {"from": [_round(r.from_lon, 5), _round(r.from_lat, 5)], "to": [_round(r.to_lon, 5), _round(r.to_lat, 5)],
+                 "trips": int(r.trips)}
+                for r in rows.itertuples(index=False)
+            ],
+            "shown_trips": int(rows["trips"].sum()),
+            "hour_trips": int(rows["hour_trips"].iloc[0]),
         }
 
     def meta_payload(self) -> dict[str, Any]:

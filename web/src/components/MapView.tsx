@@ -7,6 +7,13 @@ import type { StationCollection } from '../api/types'
 import { STOCK_EMPTY, STOCK_FULL, circleColorExpression, circleRadiusExpression } from '../lib/colors'
 import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, toColumns } from '../lib/columns'
 import type { ColumnCollection } from '../lib/columns'
+import { GRID_BEARING, blockScale, toBlocks } from '../lib/blocks'
+import type { BlockCollection } from '../lib/blocks'
+import { setSkyline } from '../lib/skyline'
+import { readCameraParam } from '../lib/urlState'
+import { flowCaption } from '../lib/arcs'
+import { api } from '../api/client'
+import { FLOW_LAYER, FlowLayer } from './flowLayer'
 import { fmt } from '../lib/context'
 import { PLAY_STEP_MS, useMapApp } from '../state/MapAppContext'
 
@@ -15,15 +22,21 @@ const COLUMNS = 'stations-3d'      // station hexagons (3D columns)
 const DOTS_LAYER = 'stations-circle'
 const GLOW_LAYER = 'stations-shadow' // contact shadow pooled under each column
 const COLUMN_LAYER = 'stations-columns'
+const BLOCKS = 'blocks-3d'         // street-grid blocks: the skyline at city zoom
+const BLOCK_LAYER = 'blocks-columns'
+// city zoom shows the block skyline, street zoom the stations; they cross-fade between
+const SKYLINE_FULL = 12.5
+const STATIONS_FULL = 13.0
+const BLOCK_TALL = 2.4 // seen from city zoom a block needs real height to read as a skyline, not a carpet
 const SELECTED_LAYER = 'stations-selected'
 const STOCK_LAYER = 'stations-stock'  // live: a ring at the foot of stations with no bikes or no docks
 const BUILDINGS_LAYER = 'buildings-3d'
 const EMPTY_POINTS: StationCollection = { type: 'FeatureCollection', features: [] }
 const EMPTY_COLUMNS: ColumnCollection = { type: 'FeatureCollection', features: [] }
+const EMPTY_BLOCKS: BlockCollection = { type: 'FeatureCollection', features: [] }
 
 // Toronto's street grid runs about 17° west of true north: turning the camera by that much
 // lines Yonge and Bay up with the screen, the way locals picture the city.
-const GRID_BEARING = -17
 const START_VIEW = { center: [-79.392, 43.668] as [number, number], zoom: 11, pitch: 0, bearing: 0 }
 function view3d(narrow: boolean) {
   return { center: [-79.387, 43.651] as [number, number], zoom: narrow ? 12.4 : 13.25, pitch: narrow ? 52 : 60, bearing: GRID_BEARING }
@@ -88,6 +101,24 @@ function columnHeight(scaleMax: number, t: number, rise: number): ExpressionSpec
   ] as ExpressionSpecification
 }
 
+// Tower opacity: full normally; dimmed to a backdrop while the ride flows are on (one bold thing at a time).
+function blockOpacity(dim: boolean): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], SKYLINE_FULL, dim ? 0.32 : 0.94, STATIONS_FULL, 0] as ExpressionSpecification
+}
+function columnOpacity(dim: boolean): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], SKYLINE_FULL, 0, STATIONS_FULL, dim ? 0.32 : 0.94] as ExpressionSpecification
+}
+
+function blockColor(blockMax: number, dark: boolean): ExpressionSpecification {
+  return ['case', ['boolean', ['feature-state', 'hover'], false], '#4fd389', circleColorExpression(blockMax, dark)] as ExpressionSpecification
+}
+
+/** Full height at city zoom, sinking into the stations as you zoom in (the zoom curve must be outermost). */
+function blockHeight(blockMax: number, t: number, rise: number): ExpressionSpecification {
+  const h = columnHeight(blockMax, t, rise)
+  return ['interpolate', ['linear'], ['zoom'], SKYLINE_FULL, ['*', BLOCK_TALL, h], STATIONS_FULL, ['*', 0.05, h]] as ExpressionSpecification
+}
+
 function addLayerSafe(map: MlMap, layer: Parameters<MlMap['addLayer']>[0], beforeId?: string) {
   if (map.getLayer(layer.id)) return
   try {
@@ -97,11 +128,13 @@ function addLayerSafe(map: MlMap, layer: Parameters<MlMap['addLayer']>[0], befor
   }
 }
 
-function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | null, columns: ColumnCollection | null, mode: ViewMode, dark: boolean) {
+function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | null, columns: ColumnCollection | null, mode: ViewMode, dark: boolean,
+  blocks: BlockCollection | null, blockMax: number) {
   tintBasemap(map, dark)
   setAtmosphere(map, dark)
   if (!map.getSource(POINTS)) map.addSource(POINTS, { type: 'geojson', data: points ?? EMPTY_POINTS, promoteId: 'station_id' })
   if (!map.getSource(COLUMNS)) map.addSource(COLUMNS, { type: 'geojson', data: columns ?? EMPTY_COLUMNS })
+  if (!map.getSource(BLOCKS)) map.addSource(BLOCKS, { type: 'geojson', data: blocks ?? EMPTY_BLOCKS })
   const before = labelsBeforeId(map)
   const show3d = mode === '3d' ? 'visible' : 'none'
   const show2d = mode === '2d' ? 'visible' : 'none'
@@ -138,16 +171,33 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     },
   }, before)
 
+  // the skyline: blocks on the street grid, only at city zoom (maxzoom keeps them out of hit tests after)
+  addLayerSafe(map, {
+    id: BLOCK_LAYER,
+    type: 'fill-extrusion',
+    source: BLOCKS,
+    maxzoom: STATIONS_FULL,
+    layout: { visibility: show3d },
+    paint: {
+      'fill-extrusion-color': blockColor(blockMax, dark),
+      'fill-extrusion-height': blockHeight(blockMax, 1, 0),
+      'fill-extrusion-base': 0,
+      'fill-extrusion-opacity': blockOpacity(false),
+      'fill-extrusion-vertical-gradient': true,
+    },
+  }, before)
+
   addLayerSafe(map, {
     id: COLUMN_LAYER,
     type: 'fill-extrusion',
     source: COLUMNS,
+    minzoom: SKYLINE_FULL,
     layout: { visibility: show3d },
     paint: {
       'fill-extrusion-color': columnColor(scaleMax, dark),
       'fill-extrusion-height': columnHeight(scaleMax, 1, 0),
       'fill-extrusion-base': 0,
-      'fill-extrusion-opacity': 0.94,
+      'fill-extrusion-opacity': columnOpacity(false),
       'fill-extrusion-vertical-gradient': true,
     },
   }, before)
@@ -171,6 +221,7 @@ function ensureLayers(map: MlMap, scaleMax: number, points: StationCollection | 
     id: STOCK_LAYER,
     type: 'circle',
     source: POINTS,
+    minzoom: STATIONS_FULL, // single stations' stock: noise at city zoom, where the blocks speak
     filter: ['all', ['==', ['get', 'renting'], true],
       ['any', ['==', ['get', 'bikes'], 0], ['==', ['get', 'docks'], 0]]] as ExpressionSpecification,
     paint: {
@@ -210,6 +261,12 @@ export function MapView() {
   const scaleRef = useRef(meta.scaleMax)
   const pointsRef = useRef<StationCollection | null>(null)
   const columnsRef = useRef<ColumnCollection | null>(null)
+  const blocksRef = useRef<BlockCollection | null>(null)
+  const flowLayerRef = useRef<FlowLayer | null>(null)
+  // ?flows=1 in a shared link opens with the ride flows on
+  const [flowsOn, setFlowsOn] = useState(() => new URLSearchParams(window.location.search).get('flows') === '1')
+  const [flowInfo, setFlowInfo] = useState<{ count: number; shown: number; total: number } | null>(null)
+  const blockMaxRef = useRef(1)
   const lastPredsRef = useRef<Map<number, number>>(new Map())
   const modeRef = useRef<ViewMode>('3d')
   const prevModeRef = useRef<ViewMode>('3d')
@@ -258,7 +315,11 @@ export function MapView() {
     const mount = () => {
       if (cancelled) return
       try {
-        ensureLayers(map, scaleRef.current, pointsRef.current, columnsRef.current, modeRef.current, darkRef.current)
+        ensureLayers(map, scaleRef.current, pointsRef.current, columnsRef.current, modeRef.current, darkRef.current,
+          blocksRef.current, blockMaxRef.current)
+        // ride flows: one custom 3D layer on top, re-added if a style swap removed it
+        if (!flowLayerRef.current) flowLayerRef.current = new FlowLayer()
+        if (!map.getLayer(FLOW_LAYER)) map.addLayer(flowLayerRef.current)
         map.resize()
         if (!settled) {
           settled = true
@@ -312,7 +373,38 @@ export function MapView() {
       map.on('mousemove', layer, onMove)
       map.on('mouseleave', layer, onLeave)
     }
+    let hoverBlock: number | null = null
+    const setBlockHover = (id: number | null) => {
+      if (hoverBlock === id || !map.getSource(BLOCKS)) return
+      if (hoverBlock !== null) map.setFeatureState({ source: BLOCKS, id: hoverBlock }, { hover: false })
+      if (id !== null) map.setFeatureState({ source: BLOCKS, id }, { hover: true })
+      hoverBlock = id
+    }
+    map.on('mousemove', BLOCK_LAYER, (event: MapLayerMouseEvent) => {
+      const p = event.features?.[0]?.properties
+      if (!p) return
+      map.getCanvas().style.cursor = 'pointer'
+      setBlockHover(Number(p.block_id))
+      const n = Number(p.stations)
+      setHoverInfo({ x: event.point.x, y: event.point.y, id: -1,
+        name: n === 1 ? String(p.name) : `${n} stations around ${String(p.name)}`, pred: Number(p.gbm_pred) })
+    })
+    map.on('mouseleave', BLOCK_LAYER, () => {
+      map.getCanvas().style.cursor = ''
+      setBlockHover(null)
+      setHoverInfo(null)
+    })
+    // a block flies you in to its stations
+    map.on('click', BLOCK_LAYER, (event: MapLayerMouseEvent) => {
+      const p = event.features?.[0]?.properties
+      if (!p) return
+      map.flyTo({ center: [Number(p.lon), Number(p.lat)], zoom: 14.2, duration: reducedMotion() ? 0 : 1400, essential: true })
+    })
+    const reportZoom = () => setSkyline({ on: map.getZoom() < (SKYLINE_FULL + STATIONS_FULL) / 2 && modeRef.current === '3d', scale: blockMaxRef.current })
+    map.on('zoomend', reportZoom)
     map.on('click', (event: MapMouseEvent) => {
+      if (map.getLayer(BLOCK_LAYER) && map.getZoom() < STATIONS_FULL
+        && map.queryRenderedFeatures(event.point, { layers: [BLOCK_LAYER] }).length) return
       const layers = [COLUMN_LAYER, DOTS_LAYER].filter((l) => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none')
       if (!layers.length) return
       const hit = map.queryRenderedFeatures(event.point, { layers })[0]
@@ -341,11 +433,18 @@ export function MapView() {
     if (!features) return
     const columns = toColumns(features, lastPredsRef.current)
     columnsRef.current = columns
+    const blocks = toBlocks(features, lastPredsRef.current)
+    blocksRef.current = blocks
+    blockMaxRef.current = blockScale(blocks)
     lastPredsRef.current = new Map(features.features.map((f) => [f.properties.station_id, f.properties.gbm_pred ?? 0]))
     const map = mapRef.current
     if (!ready || !map || !map.getSource(POINTS)) return
     ;(map.getSource(POINTS) as GeoJSONSource).setData(features)
     ;(map.getSource(COLUMNS) as GeoJSONSource).setData(columns)
+    ;(map.getSource(BLOCKS) as GeoJSONSource).setData(blocks)
+    const blockMax = blockMaxRef.current
+    map.setPaintProperty(BLOCK_LAYER, 'fill-extrusion-color', blockColor(blockMax, darkRef.current))
+    setSkyline({ on: map.getZoom() < (SKYLINE_FULL + STATIONS_FULL) / 2 && modeRef.current === '3d', scale: blockMax })
     if (selectedIdRef.current !== null) map.setFeatureState({ source: COLUMNS, id: selectedIdRef.current }, { selected: true })
 
     const scale = scaleRef.current
@@ -358,8 +457,12 @@ export function MapView() {
     const riseMs = calm ? 0 : 2200
     cancelAnimationFrame(morphRef.current)
 
-    if (introFirst && !calm) {
-      map.easeTo({ ...view3d(window.innerWidth < 640), duration: 2600, easing: easeInOut })
+    if (introFirst) {
+      // a shared link's camera wins over the fly-in (and is where it lands under reduced motion too)
+      const cam = readCameraParam()
+      if (cam) map.jumpTo(cam)
+      else if (!calm) map.easeTo({ ...view3d(window.innerWidth < 640), duration: 2600, easing: easeInOut })
+      setSkyline({ on: map.getZoom() < (SKYLINE_FULL + STATIONS_FULL) / 2 && modeRef.current === '3d', scale: blockMaxRef.current })
     }
     const frame = (now: number) => {
       if (!map.getLayer(COLUMN_LAYER)) return
@@ -367,6 +470,7 @@ export function MapView() {
       const t = morphMs ? easeInOut(elapsed / morphMs) : 1
       if (riseRef.current < 1) riseRef.current = riseMs ? easeInOut((now - riseStartRef.current - 400) / riseMs) : 1
       map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-height', columnHeight(scale, introFirst ? 1 : t, riseRef.current))
+      if (map.getLayer(BLOCK_LAYER)) map.setPaintProperty(BLOCK_LAYER, 'fill-extrusion-height', blockHeight(blockMax, introFirst ? 1 : t, riseRef.current))
       if (t < 1 || riseRef.current < 1) morphRef.current = requestAnimationFrame(frame)
     }
     morphRef.current = requestAnimationFrame(frame)
@@ -394,9 +498,42 @@ export function MapView() {
     setAtmosphere(map, dark)
     if (map.getLayer(BUILDINGS_LAYER)) map.setPaintProperty(BUILDINGS_LAYER, 'fill-extrusion-color', buildingColor(dark))
     map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-color', columnColor(scaleRef.current, dark))
+    if (map.getLayer(BLOCK_LAYER)) map.setPaintProperty(BLOCK_LAYER, 'fill-extrusion-color', blockColor(blockMaxRef.current, dark))
     map.setPaintProperty(DOTS_LAYER, 'circle-color', circleColorExpression(scaleRef.current, dark))
     map.setPaintProperty(DOTS_LAYER, 'circle-stroke-color', c.dotRing)
     map.setPaintProperty(SELECTED_LAYER, 'circle-stroke-color', c.ink)
+  }, [ready, dark])
+
+  // Ride flows (replay only: the live feed says a bike left, not where it went). They follow the
+  // hour on screen, so "Play the day" shows the morning pour into downtown and the evening flow out.
+  const flowHour = meta.isLive ? null : meta.hour
+  useEffect(() => {
+    const layer = flowLayerRef.current
+    if (!ready || !layer) return
+    const dim = flowsOn && mode === '3d' && !!flowHour
+    const map = mapRef.current
+    if (map?.getLayer(BLOCK_LAYER)) map.setPaintProperty(BLOCK_LAYER, 'fill-extrusion-opacity', blockOpacity(dim))
+    if (map?.getLayer(COLUMN_LAYER)) map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-opacity', columnOpacity(dim))
+    if (!dim || !flowHour) {
+      layer.setFlows([]) // the caption is hidden by the same conditions, so its last text can stay
+      return
+    }
+    const controller = new AbortController()
+    api.flows(flowHour, controller.signal).then(
+      (d) => {
+        layer.setFlows(d.flows)
+        setFlowInfo({ count: d.flows.length, shown: d.shown_trips, total: d.hour_trips })
+      },
+      () => undefined, // aborted, or the replay data has no flows: the toggle simply shows nothing
+    )
+    return () => controller.abort()
+  }, [ready, flowsOn, mode, flowHour])
+
+  useEffect(() => {
+    const layer = flowLayerRef.current
+    if (!ready || !layer) return
+    layer.setColor(dark ? '#f4efe4' : '#141414') // movement in a neutral light, apart from the green of demand
+    layer.setMotion(!reducedMotion())
   }, [ready, dark])
 
   // Time-lapse orbit: while the day plays in 3D, the camera turns slowly round downtown
@@ -423,6 +560,8 @@ export function MapView() {
     if (!ready || !map || !map.getLayer(COLUMN_LAYER)) return
     const show = (id: string, on: boolean) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
     show(COLUMN_LAYER, mode === '3d')
+    show(BLOCK_LAYER, mode === '3d')
+    setSkyline({ on: mode === '3d' && map.getZoom() < (SKYLINE_FULL + STATIONS_FULL) / 2, scale: blockMaxRef.current })
     show(GLOW_LAYER, mode === '3d')
     show(BUILDINGS_LAYER, mode === '3d')
     show(DOTS_LAYER, mode === '2d')
@@ -476,7 +615,15 @@ export function MapView() {
       <div className="view-toggle panel" role="group" aria-label="Map view">
         <button type="button" aria-pressed={mode === '3d'} onClick={() => setMode('3d')}>3D</button>
         <button type="button" aria-pressed={mode === '2d'} onClick={() => setMode('2d')}>2D</button>
+        {flowHour && mode === '3d' && (
+          <button type="button" className="view-toggle__flows" aria-pressed={flowsOn} onClick={() => setFlowsOn((on) => !on)}>
+            Ride flows
+          </button>
+        )}
       </div>
+      {flowsOn && flowInfo && flowHour && mode === '3d' && (
+        <p className="flow-note panel" role="status">{flowCaption(flowInfo)}</p>
+      )}
       {hover && (
         <div className="map-tip panel" data-flip={hover.x > window.innerWidth - 300 || undefined} style={{ left: hover.x, top: hover.y }} aria-hidden="true">
           <span className="map-tip__name">{hover.name}</span>

@@ -38,8 +38,11 @@ export function writeSideCollapsed(value: boolean): void {
 export type Source = 'live' | 'replay'
 const SOURCE_KEY = 'tbs.source'
 
-/** Live is the default; a visitor who switched to the replay keeps it for the session. */
-export function readSource(): Source {
+/** Live is the default; a visitor who switched to the replay keeps it for the session. A shared
+ *  link can ask for one with ?source=live|replay. */
+export function readSource(search = window.location.search): Source {
+  const asked = new URLSearchParams(search).get('source')
+  if (asked === 'live' || asked === 'replay') return asked
   try {
     return sessionStorage.getItem(SOURCE_KEY) === 'replay' ? 'replay' : 'live'
   } catch {

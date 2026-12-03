@@ -208,3 +208,26 @@ def test_day_curve_lists_each_hour_of_that_day(client: TestClient):
 
 def test_day_curve_outside_window_is_404(client: TestClient):
     assert client.get("/api/day", params={"hour": "2023-01-01T00:00:00"}).status_code == 404
+
+
+def test_flows_for_a_replay_hour_say_what_share_they_show(tmp_path: Path):
+    _write_fixture(tmp_path)
+    pd.DataFrame({
+        "hour_ts": pd.to_datetime(["2024-09-23 08:00", "2024-09-23 08:00", "2024-09-23 09:00"]),
+        "from_lon": [-79.39, -79.40, -79.39], "from_lat": [43.64, 43.65, 43.64],
+        "to_lon": [-79.38, -79.37, -79.38], "to_lat": [43.66, 43.67, 43.66],
+        "trips": [40, 10, 7], "hour_trips": [100, 100, 30],
+    }).to_parquet(tmp_path / "app_flows.parquet", index=False)
+    app = create_app(data_dir=tmp_path, clock=lambda: datetime(2026, 11, 16, 8, 20, tzinfo=TORONTO))
+    with TestClient(app) as c:
+        body = c.get("/api/flows").json()  # Monday 08:20 -> 2024-09-23 08:00
+        assert body["hour_ts"] == "2024-09-23T08:00:00"
+        assert body["shown_trips"] == 50 and body["hour_trips"] == 100
+        assert body["flows"][0] == {"from": [-79.39, 43.64], "to": [-79.38, 43.66], "trips": 40}
+        quiet = c.get("/api/flows", params={"hour": "2024-09-23T10:00:00"}).json()
+        assert quiet["flows"] == [] and quiet["shown_trips"] == 0
+
+
+def test_flows_without_a_flows_file_are_empty_not_an_error(client: TestClient):
+    body = client.get("/api/flows").json()
+    assert body["flows"] == []

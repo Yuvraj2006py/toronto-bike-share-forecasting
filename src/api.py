@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import pandas as pd
-from fastapi import APIRouter, FastAPI, HTTPException, Path as PathParam, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, ConfigDict
@@ -145,6 +146,25 @@ def day_curve(
     except HourNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return DayResponse(**payload)
+
+
+class FlowsResponse(BaseModel):
+    hour_ts: str
+    flows: list[dict[str, Any]]
+    shown_trips: int
+    hour_trips: int
+
+
+@router.get("/flows")
+def ride_flows(
+    request: Request,
+    hour: Annotated[datetime | None, Query(description="Demo hour (Toronto local, ISO 8601)")] = None,
+) -> FlowsResponse:
+    """Where that replay hour's rides went: the busiest area-to-area connections (about 1.2 km areas),
+    with the share of the hour's rides they carry. Empty for an hour with none worth drawing."""
+    store = _store(request)
+    ts, _ = _resolve_hour(request, store, hour)
+    return FlowsResponse(**store.flows_payload(ts))
 
 
 @router.get("/station/{station_id}")

@@ -16,6 +16,7 @@ import type { Source } from '../lib/panelPrefs'
 import {
   historyHasStation,
   pushStation,
+  readHourParam,
   readStationParam,
   replaceStation,
 } from '../lib/urlState'
@@ -126,9 +127,10 @@ export function dataOf<T>(load: Load<T> | null): T | null {
 export function MapAppProvider({ children }: { children: ReactNode }) {
   const [meta, setMeta] = useState<MetaResponse | null>(null)
   // null asks the API to map the visitor's clock; a string is an explicit demo hour.
-  const [request, setRequest] = useState<{ hour: string | null; nonce: number }>({ hour: null, nonce: 0 })
+  // a shared link's ?hour= opens the replay on that hour
+  const [request, setRequest] = useState<{ hour: string | null; nonce: number }>(() => ({ hour: readHourParam(), nonce: 0 }))
   const [map, setMap] = useState<Load<MapResponse>>({ status: 'loading', previous: null })
-  const [source, setSourceState] = useState<Source>(readSource)
+  const [source, setSourceState] = useState<Source>(() => (readHourParam() ? 'replay' : readSource()))
   const [live, setLive] = useState<Load<MapResponse>>({ status: 'loading', previous: null })
   const [liveDay, setLiveDay] = useState<DayResponse | null>(null)
   const liveRef = useRef<MapResponse | null>(null)

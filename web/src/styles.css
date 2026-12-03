@@ -446,6 +446,13 @@ h3 { font-size: var(--t-sm); font-weight: 500; color: var(--ink); margin: 0 0 va
 }
 .view-toggle button:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 8%, transparent); }
 .view-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--p-bg); }
+.view-toggle__flows { margin-left: 4px; padding-inline: 10px !important; }
+/* what the arcs show, said once, beside the control that turns them on */
+.flow-note {
+  position: absolute; z-index: 2; left: calc(var(--edge) + 42px); bottom: calc(var(--dock-h) + var(--edge) + 52px);
+  max-width: 340px; margin: 0; padding: 8px 12px; border-radius: var(--radius); font-size: var(--t-sm); line-height: 1.4;
+  color: var(--ink);
+}
 
 .map-tip {
   position: absolute; z-index: 9; pointer-events: none;

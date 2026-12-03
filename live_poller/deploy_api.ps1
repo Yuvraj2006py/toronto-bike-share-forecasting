@@ -61,7 +61,8 @@ $remote = @(
     "sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile",
     "sudo systemctl enable caddy",
     "sudo systemctl reload-or-restart caddy",
-    "sleep 20",
+    # the API loads the replay data before it answers (about 20 s on the VM): wait for it, up to 80 s
+    'for i in $(seq 1 40); do curl -sf -o /dev/null http://127.0.0.1:8000/api/health && break; sleep 2; done',
     "systemctl is-active bike-share-api caddy",
     "curl -s -o /dev/null -w 'api /api/live/ops %{http_code}\n' http://127.0.0.1:8000/api/live/ops"
 ) -join "; "

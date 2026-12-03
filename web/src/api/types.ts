@@ -161,6 +161,14 @@ export interface MetaResponse {
 
 
 /** /api/live/ops: what the people moving bikes need in the next hour (terms in GLOSSARY.md). */
+/** /api/flows: where a replay hour's rides went, between areas of about 1.2 km. */
+export interface FlowsResponse {
+  hour_ts: string
+  flows: { from: [number, number]; to: [number, number]; trips: number }[]
+  shown_trips: number
+  hour_trips: number
+}
+
 export interface OpsStation {
   id: number
   name: string

@@ -1,0 +1,41 @@
+{
+  "rows": 5019855,
+  "every": 4,
+  "masked": {
+    "no_lag_168h": 1004646,
+    "one_day_only": 502099,
+    "no_lag_24h": 251497
+  },
+  "features": [
+    "hour_of_day",
+    "day_of_week",
+    "month",
+    "is_weekend",
+    "is_holiday",
+    "lag_1h",
+    "lag_24h",
+    "lag_168h",
+    "roll_mean_24h",
+    "roll_std_24h",
+    "roll_mean_168h",
+    "roll_std_168h",
+    "temp_c",
+    "precip_mm",
+    "wind_speed_kmh",
+    "arr_lag_1h",
+    "nb500_lag_1h",
+    "nb500_n",
+    "nb1000_lag_1h",
+    "nb1000_n",
+    "lat",
+    "lon"
+  ],
+  "through": "2026-09-30",
+  "params": {
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 63,
+    "trees": 500
+  },
+  "model": "models/v2026/gbm_full_poisson_neighbours.joblib",
+  "seconds": 529
+}

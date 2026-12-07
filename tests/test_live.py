@@ -323,3 +323,36 @@ def test_a_live_station_carries_arrivals_and_its_chances_at_the_end_of_the_hour(
     hour = st["outlook"]
     assert 0 <= hour["p_bike_end"] <= 1 and 0 <= hour["p_dock_end"] <= 1
     assert hour["minutes"] == 30  # 2:30 PM, and the forecast hour ends at 3 PM
+
+
+def test_neighbour_inputs_count_open_stations_nearby_not_itself():
+    from src.live import neighbours as nb
+    # A and B ~330 m apart, C ~780 m from A; D closed last hour, next to A
+    geo = pd.DataFrame({"lat": [43.6500, 43.6530, 43.6570, 43.6501], "lon": [-79.3800, -79.3800, -79.3800, -79.3801]},
+                       index=pd.Index([1, 2, 3, 4], name="station_id"))
+    prev = pd.Series({1: 5.0, 2: 3.0, 3: 7.0, 4: np.nan})
+    out = nb.one_hour(prev, geo)
+    assert list(out.columns) == nb.COLUMNS
+    assert out.loc[1, "nb500_lag_1h"] == 3.0 and out.loc[1, "nb500_n"] == 1  # B only: D is closed
+    assert out.loc[1, "nb1000_lag_1h"] == 10.0 and out.loc[1, "nb1000_n"] == 2  # B and C
+    assert out.loc[4, "nb500_lag_1h"] == 8.0  # a closed station still sees its open neighbours
+    assert out.loc[3, "lat"] == pytest.approx(43.6570)
+
+
+def test_forecast_job_runs_the_neighbour_model(live_dir, tiny_arrivals_model, tmp_path):
+    from src.live import neighbours as nb
+    feats = GBM_FEATURES + ["arr_lag_1h", *nb.COLUMNS]
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.random((400, len(feats))), columns=feats)
+    path = tmp_path / "nb_model.joblib"
+    joblib.dump(HistGradientBoostingRegressor(loss="poisson", max_iter=10).fit(X, rng.poisson(1.0, 400)), path)
+    target = pd.Timestamp("2026-11-30 14:00")
+    s = fc.run(live_dir, target, path, weather={"temp_c": 1.0, "precip_mm": 0.0, "wind_speed_kmh": 10.0},
+               arrivals_model_path=tiny_arrivals_model)
+    latest = pd.read_parquet(live_dir / "forecast" / "latest.parquet")
+    assert s["stations"] == 2 and latest["gbm_pred"].notna().all()
+    assert "arr_lag_1h" in latest.columns and not any(c.endswith(("_x", "_y")) for c in latest.columns)
+    hourly = pd.read_parquet(fc.derived_path(live_dir))
+    got = fc.neighbour_features(hourly, target, pd.Index([7000, 7001]), live_dir)
+    assert (got["nb1000_n"] == 0).all()  # the two test stations are ~1.9 km apart
+    assert got["arr_lag_1h"].notna().all() and got["lat"].notna().all()

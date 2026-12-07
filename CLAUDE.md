@@ -36,7 +36,7 @@ Azure VM.
 ## Gotchas
 - Bash heredocs mangle backslashes and quotes inside Python: write patch scripts to the scratchpad
 - Windows console is cp1252: no ellipsis or non-ASCII in printed output
-- The VM has under 1 GB RAM: the forecast job peaks ~370 MB; keep live reads incremental
+- The VM has under 1 GB RAM: the forecast job peaked ~580 MB on a manual run (2026-12-07); keep live reads incremental
 - Vite HMR leaves stale console errors: check a fresh tab before calling something broken
 
 ## Read when

@@ -6,7 +6,8 @@ Each run (a few minutes past the hour):
   2. builds the v2026 GBM features for the current hour T from those estimates
      (lags at T-1h, T-24h, T-168h; 24 h and 168 h rolling mean/std over [T-168h, T-1h]);
   3. adds the Open-Meteo forecast weather for T and the calendar;
-  4. predicts with the v2026 one-hour model (`models/v2026/gbm_full_poisson.joblib`);
+  4. predicts with the v2026 one-hour model (`models/v2026/gbm_full_poisson.joblib`), which also
+     reads what the nearby stations did last hour and the station's arrivals (src/live/neighbours.py);
   5. writes `data/live/forecast/latest.parquet` + `latest.json`, a copy per hour under
      `forecast/history/`, and scores earlier forecasts against their estimated departures.
 
@@ -38,6 +39,7 @@ import requests
 from scipy.stats import poisson
 
 from src.live import departures as dep
+from src.live import neighbours as nb
 
 # Runs on the poller VM too, so only src.live is imported; the model carries its own feature order.
 MODEL_PATH = dep.PROJECT_ROOT / "models" / "v2026" / "gbm_full_poisson.joblib"
@@ -230,6 +232,31 @@ def arrivals_forecast(hourly: pd.DataFrame, target: pd.Timestamp, dep_feats: pd.
     })
 
 
+def station_geo(live_dir: Path) -> pd.DataFrame | None:
+    """Station locations from the newest station_information snapshot (index station_id)."""
+    days = sorted((live_dir / "station_information").glob("date=*"))
+    for d in reversed(days):
+        files = sorted(d.glob("station_information_*.parquet"))
+        if files:
+            g = pd.read_parquet(files[-1], columns=["station_id", "lat", "lon"])
+            g = g[g["station_id"].astype(str).str.fullmatch(r"\d+")]
+            return g.assign(station_id=g["station_id"].astype(int)).set_index("station_id")
+    return None
+
+
+def neighbour_features(hourly: pd.DataFrame, target: pd.Timestamp, stations: pd.Index,
+                       live_dir: Path) -> pd.DataFrame:
+    """The neighbour inputs (src/live/neighbours.py) and the station's arrivals last hour, for
+    `stations`. NaN where a station has no location or the hour before has no estimates."""
+    prev = hourly[hourly["hour_ts"] == target - pd.Timedelta(hours=1)].set_index("station_id")
+    geo = station_geo(live_dir)
+    feats = (nb.one_hour(prev["departures"], geo) if geo is not None and not prev.empty
+             else pd.DataFrame(columns=nb.COLUMNS, dtype="float64"))
+    out = feats.reindex(stations)
+    out["arr_lag_1h"] = prev["arrivals"].reindex(stations) if "arrivals" in prev else np.nan
+    return out
+
+
 def current_hour_local(now_utc: pd.Timestamp) -> pd.Timestamp:
     return dep.local_hour(now_utc.floor("h"))
 
@@ -262,9 +289,12 @@ def run(live_dir: Path = dep.LIVE_DIR, target: pd.Timestamp | None = None,
     for k, v in {**cal, **wx}.items():
         X[k] = np.nan if v is None else v
     model = joblib.load(model_path)
-    features = list(model.feature_names_in_)  # the GBM_FEATURES order it was fitted with
+    features = list(model.feature_names_in_)  # the order it was fitted with
+    # the neighbour model (reports/v2026/phase_e/neighbours) also reads the area's last hour; those
+    # inputs feed the prediction only (the arrivals step writes its own arr_lag_1h)
+    Xp = X.join(neighbour_features(hourly, target, X.index, live_dir)) if "nb500_lag_1h" in features else X
     # no station has history (e.g. after a long poller outage): an empty forecast, not a crash
-    pred = (np.clip(np.asarray(model.predict(X[features].astype("float64")), dtype="float64"), 0, None)
+    pred = (np.clip(np.asarray(model.predict(Xp[features].astype("float64")), dtype="float64"), 0, None)
             if len(X) else np.zeros(0))
 
     out = X.reset_index().rename(columns={"index": "station_id"})

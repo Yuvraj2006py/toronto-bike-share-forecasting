@@ -2,10 +2,22 @@ import { useState } from 'react'
 import { dayType, dayTypeLabel, fmt, fmtCount, precipLabel, tempLabel, windLabel } from '../lib/context'
 import { formatClock, formatDay, formatHourRange } from '../lib/hour'
 import { warmup, windowNote } from '../lib/live'
+import { useCountUp } from '../lib/useCountUp'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { useMapApp } from '../state/MapAppContext'
 import { Grip } from './Grip'
 import { LiveBadge } from './LiveBadge'
+
+/** A count that rolls to its value on screen; screen readers get the final figure once. */
+function Rolling({ value }: { value: number | null }) {
+  const shown = useCountUp(value)
+  return (
+    <>
+      <span aria-hidden="true">{fmtCount(shown)}</span>
+      <span className="visually-hidden">{fmtCount(value)}</span>
+    </>
+  )
+}
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -94,9 +106,9 @@ export function ContextCard() {
         {live && <> <LiveBadge live={live} /></>}
       </p>
       <p className="context__total num" aria-live="polite">
-        {stats ? <><strong>{fmtCount(stats.predicted_total)}</strong> bikes expected to leave this hour.</> : ' '}
+        {stats ? <><strong><Rolling value={stats.predicted_total} /></strong> bikes expected to leave this hour.</> : ' '}
         {live && stats?.empty !== undefined && (
-          <> <span className="context__stock">{fmtCount(stats.empty)} stations empty, {fmtCount(stats.full ?? 0)} full right now.</span></>
+          <> <span className="context__stock"><Rolling value={stats.empty ?? null} /> stations empty, <Rolling value={stats.full ?? 0} /> full right now.</span></>
         )}
       </p>
       {live && warm.warming && (

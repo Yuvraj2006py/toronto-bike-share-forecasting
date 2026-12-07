@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StationCollection } from '../api/types'
-import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, heightFor, hexagon, toColumns } from './columns'
+import { createExpression } from '@maplibre/maplibre-gl-style-spec'
+import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, heightFor, hexagon, riseExpression, toColumns } from './columns'
 
 describe('station columns', () => {
   it('builds a closed hexagon about the right size around the station', () => {
@@ -39,5 +40,25 @@ describe('station columns', () => {
     expect(easeInOut(1)).toBe(1)
     expect(easeInOut(2)).toBe(1)
     expect(easeInOut(0.5)).toBeCloseTo(0.5)
+  })
+})
+
+describe('riseExpression', () => {
+  const riseAt = (progress: number, lon: number, lat: number) => {
+    const e = riseExpression(progress)
+    if (typeof e === 'number') return e
+    const c = createExpression(e, 'layers[0].paint.fill-extrusion-height')
+    if (c.result !== 'success') throw new Error(JSON.stringify(c.value))
+    return c.value.evaluate({ zoom: 13 }, { type: 'Polygon', properties: { lon, lat } } as never) as number
+  }
+  const downtown = [-79.381, 43.649] as const
+  const scarborough = [-79.26, 43.77] as const
+
+  it('raises downtown first, the edges last, and every tower fully at the end', () => {
+    expect(riseAt(0, ...downtown)).toBe(0)
+    expect(riseAt(0.4, ...downtown)).toBeGreaterThan(0.9)
+    expect(riseAt(0.4, ...scarborough)).toBe(0)
+    expect(riseAt(0.8, ...scarborough)).toBeGreaterThan(0)
+    expect(riseAt(1, ...scarborough)).toBe(1)
   })
 })

@@ -5,7 +5,7 @@ import { BASEMAP_URL, labelsBeforeId, reducedMotion, tintBasemap, usePrefersDark
 import { useEffect, useRef, useState } from 'react'
 import type { StationCollection } from '../api/types'
 import { STOCK_EMPTY, STOCK_FULL, circleColorExpression, circleRadiusExpression } from '../lib/colors'
-import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, toColumns } from '../lib/columns'
+import { COLUMN_MAX_M, COLUMN_MIN_M, HEIGHT_CAP, easeInOut, riseExpression, toColumns } from '../lib/columns'
 import type { ColumnCollection } from '../lib/columns'
 import { GRID_BEARING, blockScale, toBlocks } from '../lib/blocks'
 import type { BlockCollection } from '../lib/blocks'
@@ -92,11 +92,11 @@ function columnColor(scaleMax: number, dark: boolean): ExpressionSpecification {
 }
 
 /** Height = last hour's value morphing toward this hour's (t), on the capped square-root scale of
- *  heightFor(), all multiplied by the intro rise. */
+ *  heightFor(), all multiplied by the intro rise (`rise` = intro progress, 0..1; see riseExpression). */
 function columnHeight(scaleMax: number, t: number, rise: number): ExpressionSpecification {
   const value = ['+', ['get', 'prev_pred'], ['*', ['-', ['get', 'gbm_pred'], ['get', 'prev_pred']], t]] as ExpressionSpecification
   return [
-    '*', rise,
+    '*', riseExpression(rise),
     ['max', COLUMN_MIN_M,
       ['*', COLUMN_MAX_M, ['min', HEIGHT_CAP, ['sqrt', ['/', ['max', 0, value], Math.max(scaleMax, 0.1)]]]]],
   ] as ExpressionSpecification
@@ -457,7 +457,7 @@ export function MapView() {
     introDoneRef.current = true
     if (introFirst) riseStartRef.current = start
     const morphMs = calm ? 0 : playingRef.current ? Math.round(PLAY_STEP_MS * 0.7) : 650
-    const riseMs = calm ? 0 : 2200
+    const riseMs = calm ? 0 : 3200
     cancelAnimationFrame(morphRef.current)
 
     if (introFirst) {
@@ -471,7 +471,7 @@ export function MapView() {
       if (!map.getLayer(COLUMN_LAYER)) return
       const elapsed = now - start
       const t = morphMs ? easeInOut(elapsed / morphMs) : 1
-      if (riseRef.current < 1) riseRef.current = riseMs ? easeInOut((now - riseStartRef.current - 400) / riseMs) : 1
+      if (riseRef.current < 1) riseRef.current = riseMs ? Math.min(1, Math.max(0, (now - riseStartRef.current - 400) / riseMs)) : 1
       map.setPaintProperty(COLUMN_LAYER, 'fill-extrusion-height', columnHeight(scale, introFirst ? 1 : t, riseRef.current))
       if (map.getLayer(BLOCK_LAYER)) map.setPaintProperty(BLOCK_LAYER, 'fill-extrusion-height', blockHeight(blockMax, introFirst ? 1 : t, riseRef.current))
       if (t < 1 || riseRef.current < 1) morphRef.current = requestAnimationFrame(frame)

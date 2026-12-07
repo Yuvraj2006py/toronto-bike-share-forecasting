@@ -61,6 +61,15 @@ a scrolling marketing page.
 >   `hero-screen` (the panel floats over a full-height map). An attempt to make the panel a
 >   `div role=region` removed every section from the checker's view; reverted as checker-gaming.
 
+> **The city rises, the count rolls (2026-12-06).** On load the towers rise in a wave rolling out
+> from King and Bay over about 3 seconds (downtown first, Scarborough last) instead of all at once,
+> so the opening shows where the city's rides are before any number is read
+> (`riseExpression` in `web/src/lib/columns.ts`, tested with MapLibre's own evaluator). The hour
+> card's figures (bikes expected, stations empty and full) count up from zero on load and roll
+> from the old value to the new when the hour changes (`web/src/lib/useCountUp.ts`, tested);
+> screen readers get the final figure once, not every frame. Reduce Motion: towers stand and
+> figures appear at once.
+
 > **Station panel for a newcomer, and the hour ahead (2026-12-03).** Someone who walks in should
 > read the answer, not decode a dashboard. The panel now leads with one sentence ("About 4 bikes
 > leave and 7 arrive, 10-11 AM."), then what it means by the end of the hour ("About 51 bikes by

@@ -1,3 +1,4 @@
+import type { ExpressionSpecification } from 'maplibre-gl'
 import type { StationCollection } from '../api/types'
 
 // Stations drawn as 3D columns: each point becomes a small hexagon on the ground, extruded to a
@@ -27,6 +28,8 @@ export interface ColumnProps {
   name: string
   gbm_pred: number
   prev_pred: number
+  lon: number
+  lat: number
 }
 
 export interface ColumnCollection {
@@ -55,6 +58,8 @@ export function toColumns(stations: StationCollection, prev: ReadonlyMap<number,
           name: f.properties.name,
           gbm_pred: pred,
           prev_pred: prev.get(f.properties.station_id) ?? 0,
+          lon,
+          lat,
         },
       }
     }),
@@ -69,6 +74,24 @@ export const HEIGHT_CAP = 1.6
 export function heightFor(pred: number, scaleMax: number): number {
   if (!(scaleMax > 0) || !(pred > 0)) return COLUMN_MIN_M
   return Math.max(COLUMN_MIN_M, COLUMN_MAX_M * Math.min(HEIGHT_CAP, Math.sqrt(pred / scaleMax)))
+}
+
+// The intro: towers rise in a wave rolling out from downtown (King and Bay) instead of all at once.
+const WAVE_CENTER = [-79.381, 43.649] as const
+const WAVE_KM = 7     // towers this far out rise last
+const WAVE_SPREAD = 1.4 // how much later the edge starts than the centre, in rise lengths
+
+/** How far each tower has risen (0..1) when the intro is `progress` (0..1, linear) of the way
+ *  through; reads the feature's own lon/lat, so it works for station columns and grid blocks. */
+export function riseExpression(progress: number): ExpressionSpecification | number {
+  if (progress >= 1) return 1
+  const kmLat = 111.32
+  const kmLon = kmLat * Math.cos((WAVE_CENTER[1] * Math.PI) / 180)
+  const dx: ExpressionSpecification = ['*', kmLon, ['-', ['get', 'lon'], WAVE_CENTER[0]]]
+  const dy: ExpressionSpecification = ['*', kmLat, ['-', ['get', 'lat'], WAVE_CENTER[1]]]
+  const far: ExpressionSpecification = ['min', 1, ['/', ['sqrt', ['+', ['*', dx, dx], ['*', dy, dy]]], WAVE_KM]]
+  const x: ExpressionSpecification = ['max', 0, ['min', 1, ['-', progress * (1 + WAVE_SPREAD), ['*', WAVE_SPREAD, far]]]]
+  return ['*', x, ['*', x, ['-', 3, ['*', 2, x]]]] // smoothstep: ease in and out
 }
 
 /** Smooth start and stop for the column morph. */

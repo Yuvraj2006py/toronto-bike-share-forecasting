@@ -87,6 +87,9 @@ Raw numbers: `sweep.csv`, `folds.csv`, `fulldata.csv`, `importance_2026_augsep_a
 
 ## Shipped (2026-12-07)
 
+Since 2026-12-08 the live model is this recipe on short-notice weather (`../rain/README.md`);
+retrain it with `python -m src.v2026.rain_experiment final`.
+
 The live-ready version is the live departures model (`models/v2026/gbm_full_poisson.joblib`; the
 previous one is kept as `gbm_full_poisson_noneighbours.joblib`). It is trained the way the previous
 one was, with some history hidden so it copes with a short live history (`src/v2026/robust_retrain.py`),
@@ -103,7 +106,25 @@ Before shipping, the same training with and without the new inputs, scored on Au
 
 Totals stay within about 1% of what happened. The live job builds the inputs from the hour before
 with `src/live/neighbours.py` (the same function the training build uses) and the newest
-`station_information` locations. On the VM it adds about 23 MB to the job's peak.
+`station_information` locations. Measured on the laptop, it adds about 23 MB to the job's peak.
 
 Check after a week: the live track record (`recent_score` in `forecast/latest.json`) against the
 weeks before 2026-12-07.
+
+## Live check (2026-12-08)
+
+Old and new departures models run on the same 229 live hours (Nov 22 to Dec 8, with gaps), same
+history and weather. Neither model trained on any of them. Truth is the rides estimated from bike
+counts; weather is Open-Meteo's past hours, not the forecast the job saw.
+
+| Hours | Old model | With neighbours | Change |
+|---|---|---|---|
+| All | 0.542 | 0.512 | -5.4% (95% range -7.0% to -3.9%) |
+| 7 AM to 10 PM | 0.734 | 0.691 | -5.9% |
+| Night | 0.245 | 0.237 | -3.3% |
+
+- Better in 199 of 229 hours and on 11 of 12 days (the exception, Nov 29, has only 6 hours).
+- **Open problem, both models:** they forecast too high on rainy days. Dec 4 (6.9 mm) was 36% high
+  with neighbours (45% without), Dec 6 (2.9 mm) 39% high (50% without).
+  Cause: `../../phase_c/weather_source/FINDINGS.md`, "Rain hours only".
+- The VM's own last 24 hours: 0.478, against 0.576 for "same hour last week".

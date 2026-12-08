@@ -62,3 +62,33 @@ All three are within 0.4% MAE of each other and every CI crosses zero.
   comparison for that model before deciding its weather inputs.
 - **Untested: other seasons.** This is one summer fold. Weather (especially rain and cold) may matter more
   in spring/autumn transitions; a cheaper check would be the same 3-way comparison on one spring fold.
+
+## Rain hours only (2026-12-08)
+
+The results above average over all hours, and rain is about 8% of daytime hours. On rain hours alone
+(observed precipitation 0.3 mm or more, 7 AM to 10 PM) the forecast runs far too high.
+
+Same Aug-Sep 2026 fold, 66 rain hours:
+
+| weather input | total too high by | MAE |
+|---|---:|---:|
+| A. day-before forecast (shipped until 2026-12-08) | 27% | 1.194 |
+| B. observed (not available live) | 8% | 1.058 |
+| C. no weather | 34% | 1.218 |
+
+Dry hours are within 1% on total for all three.
+
+All eight backtest folds (Jan 2025 to Sep 2026, real trips, 7,260 daytime hours, shipped inputs):
+
+| hour | hours | total too high by |
+|---|---:|---:|
+| dry, forecast dry | 6,389 | -2% |
+| dry, forecast said rain | 268 | -11% |
+| rain, forecast said dry | 323 | 26% |
+| rain, forecast said rain | 280 | 31% |
+
+**Reading:** the model learned from day-before forecasts, where "rain" is wrong about half the time,
+so it only partly cuts its numbers when told it will rain. Live (Nov 22 to Dec 8, 2026) the same
+shows: 12 hours with over 0.5 mm were 51% high, dry hours 9%.
+
+**Fix tested:** training on short-notice forecasts helps a little; see `../../phase_e/rain/README.md`.

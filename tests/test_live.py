@@ -18,6 +18,14 @@ from src.live.store import station_name
 from src.modeling import GBM_FEATURES
 
 
+@pytest.fixture(autouse=True)
+def clock_at_the_test_data(monkeypatch):
+    """The job reads only the last 8 days, so the fixtures' dates would age out of a real clock."""
+    real = fc.update_hourly
+    monkeypatch.setattr(fc, "update_hourly",
+                        lambda live_dir, now_utc: real(live_dir, pd.Timestamp("2026-11-30T20:00Z")))
+
+
 def _snaps(station: str, bikes: list[int], docks: list[int], start="2026-11-30T13:00:00Z",
            renting: bool = True) -> pd.DataFrame:
     ts = pd.date_range(start, periods=len(bikes), freq="min")
